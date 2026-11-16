@@ -33,10 +33,12 @@ export async function getTodayDashboardItems() {
     .select(`
       id, title, due_date, status, category, waiting_on, 
       assigned_to,
-      transactions!inner(id, org_id, is_archived, property_address, buyer_names, seller_names)
+      transactions!inner(id, org_id, is_archived, status, property_address, buyer_names, seller_names)
     `)
     .eq('transactions.org_id', profile.org_id)
     .eq('transactions.is_archived', false)
+    .neq('transactions.status', 'CLOSED')
+    .neq('transactions.status', 'CANCELLED')
     .in('status', ['TODO', 'PENDING', 'IN_PROGRESS', 'WAITING'])
 
   if (tasks) {
@@ -66,10 +68,12 @@ export async function getTodayDashboardItems() {
     .select(`
       id, name, type, due_date, status,
       responsible_id,
-      transactions!inner(id, org_id, is_archived, property_address, buyer_names, seller_names)
+      transactions!inner(id, org_id, is_archived, status, property_address, buyer_names, seller_names)
     `)
     .eq('transactions.org_id', profile.org_id)
     .eq('transactions.is_archived', false)
+    .neq('transactions.status', 'CLOSED')
+    .neq('transactions.status', 'CANCELLED')
     .eq('status', 'PENDING')
     
   if (dates) {

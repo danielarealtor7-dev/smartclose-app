@@ -1,7 +1,7 @@
 'use server'
 
 import { createClient } from '@/utils/supabase/server'
-import { TransactionSchema } from '@/types'
+import { TransactionSchema, TransactionStatusSchema } from '@/types'
 import { revalidatePath } from 'next/cache'
 
 function sanitizeTransactionFields(data: Record<string, unknown>) {
@@ -86,7 +86,42 @@ export async function updateTransaction(id: string, formData: Record<string, unk
 
   revalidatePath('/dashboard/transactions')
   revalidatePath(`/dashboard/transactions/${id}`)
+  revalidatePath('/dashboard/today')
   return { success: true, data }
+}
+
+export async function updateTransactionStatus(id: string, status: string) {
+  const supabase = await createClient()
+
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Unauthorized' }
+  const { data: userData } = await supabase.from('users').select('org_id').eq('auth_id', user.id).single()
+  if (!userData?.org_id) return { error: 'No organization found' }
+
+  const parsedStatus = TransactionStatusSchema.safeParse(status)
+  if (!parsedStatus.success) {
+    return { error: 'Invalid transaction status.' }
+  }
+
+  const { error } = await supabase
+    .from('transactions')
+    .update({
+      status: parsedStatus.data,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', id)
+    .eq('org_id', userData.org_id)
+
+  if (error) {
+    console.error('Error updating transaction status:', error)
+    return { error: error.message || 'Failed to update transaction status.' }
+  }
+
+  revalidatePath('/dashboard/transactions')
+  revalidatePath('/dashboard/archive')
+  revalidatePath('/dashboard/today')
+  revalidatePath(`/dashboard/transactions/${id}`)
+  return { success: true, status: parsedStatus.data }
 }
 
 

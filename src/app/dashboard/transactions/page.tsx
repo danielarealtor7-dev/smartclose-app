@@ -145,7 +145,7 @@ export default async function TransactionsPage({
                       </span>
                     </td>
                     <td className="px-6 py-4 text-right">
-                      <TransactionRowActions id={String(tx.id)} address={tx.property_address || 'Property'} isArchived={Boolean(tx.is_archived)} />
+                      <TransactionRowActions id={String(tx.id)} address={tx.property_address || 'Property'} status={String(tx.status || 'ACTIVE')} isArchived={Boolean(tx.is_archived)} />
                     </td>
                   </tr>
                 ))}

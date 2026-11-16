@@ -112,6 +112,7 @@ export default async function ArchivePage({
                       <TransactionRowActions 
                         id={String(tx.id)} 
                         address={tx.property_address || 'Property'} 
+                        status={String(tx.status || 'ACTIVE')}
                         isArchived={true} 
                       />
                     </td>

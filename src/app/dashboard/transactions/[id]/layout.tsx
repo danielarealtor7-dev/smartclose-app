@@ -62,16 +62,13 @@ export default async function TransactionDetailLayout({
             </div>
           </div>
           
-          <div className="flex items-center gap-3">
-            <span className={`px-3 py-1 rounded-full text-xs font-semibold ${
-              tx.status === 'ACTIVE' ? 'bg-green-100 text-green-800' :
-              tx.status === 'PENDING' ? 'bg-yellow-100 text-yellow-800' :
-              tx.status === 'CLOSED' ? 'bg-blue-100 text-blue-800' :
-              'bg-gray-100 text-gray-800'
-            }`}>
-              {tx.status}
-            </span>
-            <TransactionDetailActions id={String(tx.id)} address={tx.property_address || 'Property'} isArchived={Boolean(tx.is_archived)} />
+          <div className="flex flex-wrap items-center gap-3">
+            <TransactionDetailActions
+              id={String(tx.id)}
+              address={tx.property_address || 'Property'}
+              status={String(tx.status || 'ACTIVE')}
+              isArchived={Boolean(tx.is_archived)}
+            />
           </div>
         </div>
 

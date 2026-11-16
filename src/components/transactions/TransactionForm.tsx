@@ -156,6 +156,16 @@ export function TransactionForm({ initialData }: TransactionFormProps) {
               <option value="OTHER">Other</option>
             </select>
           </div>
+          <div>
+            <label className="block text-sm font-medium text-brand-black mb-1">Transaction Status</label>
+            <select {...register('status')} className="w-full rounded-md border border-gray-300 p-2 focus:ring-brand-gold focus:border-brand-gold min-h-[44px]">
+              <option value="ACTIVE">Active</option>
+              <option value="PENDING">Pending</option>
+              <option value="CLOSED">Closed</option>
+              <option value="CANCELLED">Cancelled</option>
+            </select>
+            {errors.status && <span className="text-danger text-xs">{errors.status.message}</span>}
+          </div>
           <div className="md:col-span-2">
             <label className="block text-sm font-medium text-brand-black mb-1">Property Address</label>
             <input {...register('property_address')} type="text" className="w-full rounded-md border border-gray-300 p-2 focus:ring-brand-gold focus:border-brand-gold min-h-[44px]" />

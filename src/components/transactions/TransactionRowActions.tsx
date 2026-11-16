@@ -3,18 +3,36 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Eye, Pencil, Archive, ArchiveRestore, Trash2 } from 'lucide-react'
-import { archiveTransaction, restoreTransaction, deleteTransaction } from '@/app/dashboard/transactions/actions'
+import { Eye, Pencil, Archive, ArchiveRestore, Trash2, CheckCircle2, RotateCcw } from 'lucide-react'
+import { archiveTransaction, restoreTransaction, deleteTransaction, updateTransactionStatus } from '@/app/dashboard/transactions/actions'
 
 interface TransactionRowActionsProps {
   id: string
   address: string
+  status?: string
   isArchived?: boolean
 }
 
-export function TransactionRowActions({ id, address, isArchived }: TransactionRowActionsProps) {
+export function TransactionRowActions({ id, address, status = 'ACTIVE', isArchived }: TransactionRowActionsProps) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
+
+  const handleToggleClose = async () => {
+    const targetStatus = status === 'CLOSED' ? 'ACTIVE' : 'CLOSED'
+    const confirmMsg =
+      targetStatus === 'CLOSED'
+        ? `¿Deseas marcar la transacción de "${address}" como CLOSED (Cerrada)?`
+        : `¿Deseas reabrir la transacción de "${address}" como ACTIVE?`
+    if (!window.confirm(confirmMsg)) return
+    setLoading(true)
+    const res = await updateTransactionStatus(id, targetStatus)
+    setLoading(false)
+    if (res?.error) {
+      alert(res.error)
+    } else {
+      router.refresh()
+    }
+  }
 
   const handleArchive = async () => {
     if (!window.confirm(`¿Deseas archivar la transacción de "${address}"?`)) return
@@ -70,6 +88,25 @@ export function TransactionRowActions({ id, address, isArchived }: TransactionRo
       >
         <Pencil className="w-4 h-4" />
       </Link>
+      {status !== 'CLOSED' ? (
+        <button
+          onClick={handleToggleClose}
+          disabled={loading}
+          className="p-1.5 text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded-md transition-colors disabled:opacity-50"
+          title="Cerrar Transacción (Marcar como Closed)"
+        >
+          <CheckCircle2 className="w-4 h-4" />
+        </button>
+      ) : (
+        <button
+          onClick={handleToggleClose}
+          disabled={loading}
+          className="p-1.5 text-green-600 hover:text-green-800 hover:bg-green-50 rounded-md transition-colors disabled:opacity-50"
+          title="Reabrir Transacción (Marcar como Active)"
+        >
+          <RotateCcw className="w-4 h-4" />
+        </button>
+      )}
       {!isArchived ? (
         <button 
           onClick={handleArchive}
