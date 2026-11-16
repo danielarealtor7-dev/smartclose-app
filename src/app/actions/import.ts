@@ -138,17 +138,16 @@ export async function processImportBatch(batchData: ImportBatchData) {
         const isCompleted = parseBool(val)
         tasksToInsert.push({
           transaction_id: tx.id,
-          name: mapping.name,
+          title: mapping.name,
           category: 'Other',
           status: isCompleted ? 'COMPLETED' : 'PENDING',
           priority: 'MEDIUM',
-          is_archived: false
         })
       }
     }
 
     if (tasksToInsert.length > 0) {
-      await supabase.from('transaction_tasks').insert(tasksToInsert)
+      await supabase.from('tasks').insert(tasksToInsert)
     }
   }
 

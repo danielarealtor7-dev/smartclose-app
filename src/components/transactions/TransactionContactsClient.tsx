@@ -13,10 +13,12 @@ import {
   Loader2, 
   Search,
   Building2,
-  Briefcase
+  Briefcase,
+  Pencil
 } from 'lucide-react'
 
-import { updateTransactionContactRole, createContact } from '@/app/actions/contacts'
+import { updateTransactionContactRole, createContact, updateTransactionPrincipals } from '@/app/actions/contacts'
+import { ContactForm, ContactData } from '@/components/contacts/ContactForm'
 import { useRouter } from 'next/navigation'
 
 interface ContactRecord {
@@ -32,7 +34,11 @@ interface TransactionData {
   id: string
   property_address: string
   buyer_names?: string | null
+  buyer_email?: string | null
+  buyer_phone?: string | null
   seller_names?: string | null
+  seller_email?: string | null
+  seller_phone?: string | null
   buyer_agent_id?: string | null
   listing_agent_id?: string | null
   lender_id?: string | null
@@ -94,6 +100,47 @@ export function TransactionContactsClient({
   const [newEmail, setNewEmail] = useState('')
   const [newPhone, setNewPhone] = useState('')
   const [creatingLoading, setCreatingLoading] = useState(false)
+
+  // Edit existing assigned contact
+  const [editingContact, setEditingContact] = useState<ContactData | null>(null)
+
+  // Edit principals (Buyer / Seller) modal
+  const [isEditingPrincipals, setIsEditingPrincipals] = useState(false)
+  const [buyerNames, setBuyerNames] = useState(transaction.buyer_names || '')
+  const [buyerEmail, setBuyerEmail] = useState(transaction.buyer_email || '')
+  const [buyerPhone, setBuyerPhone] = useState(transaction.buyer_phone || '')
+  const [sellerNames, setSellerNames] = useState(transaction.seller_names || '')
+  const [sellerEmail, setSellerEmail] = useState(transaction.seller_email || '')
+  const [sellerPhone, setSellerPhone] = useState(transaction.seller_phone || '')
+  const [savingPrincipals, setSavingPrincipals] = useState(false)
+
+  const handleSavePrincipals = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setSavingPrincipals(true)
+    setError(null)
+    try {
+      const res = await updateTransactionPrincipals(transaction.id, {
+        buyer_names: buyerNames,
+        buyer_email: buyerEmail,
+        buyer_phone: buyerPhone,
+        seller_names: sellerNames,
+        seller_email: sellerEmail,
+        seller_phone: sellerPhone,
+      })
+      if (res.error) {
+        setError(res.error)
+      } else {
+        setSuccess('Datos de comprador/vendedor actualizados.')
+        setIsEditingPrincipals(false)
+        router.refresh()
+        setTimeout(() => setSuccess(null), 3000)
+      }
+    } catch {
+      setError('Error al guardar los datos de comprador/vendedor.')
+    } finally {
+      setSavingPrincipals(false)
+    }
+  }
 
   const handleAssignContact = async (contactId: string | null) => {
     if (!assigningRole) return
@@ -199,24 +246,134 @@ export function TransactionContactsClient({
       )}
 
       {/* Principals Banner (Buyers & Sellers) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-white p-5 rounded-xl border border-gray-200 shadow-xs">
-        <div className="flex items-start gap-3">
-          <div className="p-2.5 bg-amber-50 text-amber-700 rounded-lg border border-amber-200 shrink-0">
-            <Building2 className="w-5 h-5" />
-          </div>
-          <div>
-            <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500">Comprador(es) / Principals</h4>
-            <p className="text-base font-bold text-gray-900 mt-0.5">{transaction.buyer_names || 'No especificado'}</p>
-          </div>
+      <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-xs space-y-4">
+        <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
+            Clientes Principales (Compradores y Vendedores)
+          </h3>
+          <button
+            type="button"
+            onClick={() => {
+              setBuyerNames(transaction.buyer_names || '')
+              setBuyerEmail(transaction.buyer_email || '')
+              setBuyerPhone(transaction.buyer_phone || '')
+              setSellerNames(transaction.seller_names || '')
+              setSellerEmail(transaction.seller_email || '')
+              setSellerPhone(transaction.seller_phone || '')
+              setIsEditingPrincipals(true)
+            }}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-black bg-gray-100 hover:bg-gray-200 px-3 py-1.5 rounded-lg transition-colors"
+          >
+            <Pencil className="w-3.5 h-3.5 text-brand-gold" />
+            Editar Email / Teléfono de Clientes
+          </button>
         </div>
 
-        <div className="flex items-start gap-3">
-          <div className="p-2.5 bg-blue-50 text-blue-700 rounded-lg border border-blue-200 shrink-0">
-            <Briefcase className="w-5 h-5" />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="flex items-start gap-3 p-3 rounded-lg bg-gray-50/60 border border-gray-100">
+            <div className="p-2.5 bg-amber-50 text-amber-700 rounded-lg border border-amber-200 shrink-0">
+              <Building2 className="w-5 h-5" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500">Comprador(es) / Buyer</h4>
+              <p className="text-base font-bold text-gray-900 mt-0.5">{transaction.buyer_names || 'No especificado'}</p>
+              <div className="mt-2 space-y-1 text-xs text-gray-600">
+                <div className="flex items-center gap-2">
+                  <Mail className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+                  <span className="truncate">{transaction.buyer_email || <em className="text-gray-400">Sin correo</em>}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Phone className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+                  <span>{transaction.buyer_phone || <em className="text-gray-400">Sin teléfono</em>}</span>
+                </div>
+              </div>
+              {(transaction.buyer_phone || transaction.buyer_email) && (
+                <div className="flex items-center gap-2 mt-2.5 pt-2 border-t border-gray-200/70">
+                  {transaction.buyer_phone && (
+                    <a
+                      href={`tel:${transaction.buyer_phone}`}
+                      title="Llamar Comprador"
+                      className="p-1.5 rounded-md bg-white hover:bg-gray-100 text-gray-700 border border-gray-200 transition-colors"
+                    >
+                      <Phone className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                  {transaction.buyer_phone && (
+                    <a
+                      href={`https://wa.me/${transaction.buyer_phone.replace(/[^0-9]/g, '')}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="WhatsApp Comprador"
+                      className="p-1.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                  {transaction.buyer_email && (
+                    <a
+                      href={`mailto:${transaction.buyer_email}`}
+                      title="Enviar Correo a Comprador"
+                      className="p-1.5 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition-colors"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
-          <div>
-            <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500">Vendedor(es) / Principals</h4>
-            <p className="text-base font-bold text-gray-900 mt-0.5">{transaction.seller_names || 'No especificado'}</p>
+
+          <div className="flex items-start gap-3 p-3 rounded-lg bg-gray-50/60 border border-gray-100">
+            <div className="p-2.5 bg-blue-50 text-blue-700 rounded-lg border border-blue-200 shrink-0">
+              <Briefcase className="w-5 h-5" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500">Vendedor(es) / Seller</h4>
+              <p className="text-base font-bold text-gray-900 mt-0.5">{transaction.seller_names || 'No especificado'}</p>
+              <div className="mt-2 space-y-1 text-xs text-gray-600">
+                <div className="flex items-center gap-2">
+                  <Mail className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+                  <span className="truncate">{transaction.seller_email || <em className="text-gray-400">Sin correo</em>}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Phone className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+                  <span>{transaction.seller_phone || <em className="text-gray-400">Sin teléfono</em>}</span>
+                </div>
+              </div>
+              {(transaction.seller_phone || transaction.seller_email) && (
+                <div className="flex items-center gap-2 mt-2.5 pt-2 border-t border-gray-200/70">
+                  {transaction.seller_phone && (
+                    <a
+                      href={`tel:${transaction.seller_phone}`}
+                      title="Llamar Vendedor"
+                      className="p-1.5 rounded-md bg-white hover:bg-gray-100 text-gray-700 border border-gray-200 transition-colors"
+                    >
+                      <Phone className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                  {transaction.seller_phone && (
+                    <a
+                      href={`https://wa.me/${transaction.seller_phone.replace(/[^0-9]/g, '')}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="WhatsApp Vendedor"
+                      className="p-1.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                  {transaction.seller_email && (
+                    <a
+                      href={`mailto:${transaction.seller_email}`}
+                      title="Enviar Correo a Vendedor"
+                      className="p-1.5 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition-colors"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -330,7 +487,15 @@ export function TransactionContactsClient({
               </div>
 
               {contact && (
-                <div className="bg-gray-50/60 px-5 py-2.5 border-t border-gray-100 flex justify-end">
+                <div className="bg-gray-50/60 px-5 py-2.5 border-t border-gray-100 flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={() => setEditingContact(contact)}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-gray-700 hover:text-brand-black hover:underline"
+                  >
+                    <Pencil className="w-3 h-3" />
+                    Editar Email / Teléfono
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -515,6 +680,135 @@ export function TransactionContactsClient({
                 </form>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Contact Modal */}
+      {editingContact && (
+        <ContactForm
+          initialData={editingContact}
+          onClose={() => setEditingContact(null)}
+          onSaved={() => {
+            setEditingContact(null)
+            setSuccess('Datos del contacto actualizados.')
+            router.refresh()
+            setTimeout(() => setSuccess(null), 3000)
+          }}
+        />
+      )}
+
+      {/* Edit Principals (Buyers & Sellers) Modal */}
+      {isEditingPrincipals && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden border border-gray-100">
+            <div className="p-6 pb-4 border-b border-gray-100 flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-bold text-gray-900">Datos de Comprador y Vendedor</h3>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Actualiza nombres, correos electrónicos y teléfonos de las partes principales.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsEditingPrincipals(false)}
+                className="text-gray-400 hover:text-gray-600 text-lg font-bold"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSavePrincipals} className="p-6 space-y-5 max-h-[80vh] overflow-y-auto">
+              <div className="space-y-3 p-3 bg-amber-50/40 rounded-lg border border-amber-100">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-amber-800">Comprador(es) / Buyer</h4>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Nombre(s)</label>
+                  <input
+                    type="text"
+                    value={buyerNames}
+                    onChange={(e) => setBuyerNames(e.target.value)}
+                    placeholder="John Doe, Jane Doe"
+                    className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md bg-white focus:ring-brand-gold focus:border-brand-gold"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">Correo Electrónico</label>
+                    <input
+                      type="email"
+                      value={buyerEmail}
+                      onChange={(e) => setBuyerEmail(e.target.value)}
+                      placeholder="comprador@email.com"
+                      className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md bg-white focus:ring-brand-gold focus:border-brand-gold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">Teléfono</label>
+                    <input
+                      type="tel"
+                      value={buyerPhone}
+                      onChange={(e) => setBuyerPhone(e.target.value)}
+                      placeholder="+1 (555) 000-0000"
+                      className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md bg-white focus:ring-brand-gold focus:border-brand-gold"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-3 p-3 bg-blue-50/40 rounded-lg border border-blue-100">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-blue-800">Vendedor(es) / Seller</h4>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Nombre(s)</label>
+                  <input
+                    type="text"
+                    value={sellerNames}
+                    onChange={(e) => setSellerNames(e.target.value)}
+                    placeholder="Acme Corp"
+                    className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md bg-white focus:ring-brand-gold focus:border-brand-gold"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">Correo Electrónico</label>
+                    <input
+                      type="email"
+                      value={sellerEmail}
+                      onChange={(e) => setSellerEmail(e.target.value)}
+                      placeholder="vendedor@email.com"
+                      className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md bg-white focus:ring-brand-gold focus:border-brand-gold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">Teléfono</label>
+                    <input
+                      type="tel"
+                      value={sellerPhone}
+                      onChange={(e) => setSellerPhone(e.target.value)}
+                      placeholder="+1 (555) 000-0000"
+                      className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md bg-white focus:ring-brand-gold focus:border-brand-gold"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+                <button
+                  type="button"
+                  onClick={() => setIsEditingPrincipals(false)}
+                  className="px-4 py-2 text-sm text-gray-700 border rounded-md hover:bg-gray-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingPrincipals}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-brand-black bg-brand-gold hover:bg-gold-hover rounded-md shadow-xs"
+                >
+                  {savingPrincipals ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                  Guardar Cambios
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

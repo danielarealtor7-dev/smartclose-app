@@ -1,7 +1,7 @@
 import { createClient } from '@/utils/supabase/server'
 import Link from 'next/link'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { Search, Filter, FolderClosed, Plus } from 'lucide-react'
+import { Search, FolderClosed, Plus, Upload } from 'lucide-react'
 import { TransactionRowActions } from '@/components/transactions/TransactionRowActions'
 
 export default async function TransactionsPage({
@@ -17,9 +17,25 @@ export default async function TransactionsPage({
   // Build query
   let query = supabase.from('transactions').select('*')
   
+  const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+  const in7DaysDate = new Date()
+  in7DaysDate.setDate(in7DaysDate.getDate() + 7)
+  const in7DaysStr = in7DaysDate.toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+
   // Basic filtering based on view
   if (view === 'active') {
     query = query.eq('status', 'ACTIVE').eq('is_archived', false)
+  } else if (view === 'closing-soon') {
+    query = query
+      .in('status', ['ACTIVE', 'PENDING'])
+      .eq('is_archived', false)
+      .gte('closing_date', todayStr)
+      .lte('closing_date', in7DaysStr)
+  } else if (view === 'at-risk') {
+    query = query
+      .in('status', ['ACTIVE', 'PENDING'])
+      .eq('is_archived', false)
+      .lt('closing_date', todayStr)
   } else if (view === 'closed') {
     query = query.eq('status', 'CLOSED').eq('is_archived', false)
   } else if (view === 'cancelled') {
@@ -59,13 +75,22 @@ export default async function TransactionsPage({
           <h1 className="text-2xl font-bold text-brand-black tracking-tight">Transactions</h1>
           <p className="mt-1 text-sm text-text-muted">Manage all your real estate transactions.</p>
         </div>
-        <Link 
-          href="/dashboard/transactions/new"
-          className="inline-flex items-center justify-center rounded-md bg-brand-gold px-4 py-2 text-sm font-medium text-brand-black hover:bg-gold-hover focus:outline-none focus:ring-2 focus:ring-brand-gold focus:ring-offset-2 min-h-[44px]"
-        >
-          <Plus className="mr-2 h-4 w-4" />
-          New Transaction
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link 
+            href="/dashboard/transactions/import"
+            className="inline-flex items-center justify-center rounded-md bg-white border border-gray-300 px-4 py-2 text-sm font-medium text-brand-black hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-brand-gold min-h-[44px]"
+          >
+            <Upload className="mr-2 h-4 w-4 text-gray-500" />
+            Import Excel
+          </Link>
+          <Link 
+            href="/dashboard/transactions/new"
+            className="inline-flex items-center justify-center rounded-md bg-brand-gold px-4 py-2 text-sm font-medium text-brand-black hover:bg-gold-hover focus:outline-none focus:ring-2 focus:ring-brand-gold focus:ring-offset-2 min-h-[44px]"
+          >
+            <Plus className="mr-2 h-4 w-4" />
+            New Transaction
+          </Link>
+        </div>
       </div>
 
       {/* Filters & Search Bar */}
@@ -74,7 +99,7 @@ export default async function TransactionsPage({
           {views.map((v) => (
             <Link
               key={v.id}
-              href={`/dashboard/transactions?view=${v.id}`}
+              href={`/dashboard/transactions?view=${v.id}${search ? `&search=${encodeURIComponent(search)}` : ''}`}
               className={`whitespace-nowrap px-3 py-1.5 rounded-full text-sm font-medium transition-colors min-h-[44px] flex items-center ${
                 view === v.id
                   ? 'bg-brand-black text-brand-gold'
@@ -86,19 +111,25 @@ export default async function TransactionsPage({
           ))}
         </div>
         
-        <div className="flex gap-2">
+        <form method="GET" action="/dashboard/transactions" className="flex gap-2">
+          <input type="hidden" name="view" value={view} />
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
             <input 
               type="text" 
+              name="search"
+              defaultValue={search}
               placeholder="Search by client or address..." 
               className="pl-9 pr-4 py-2 border border-gray-300 rounded-md text-sm focus:ring-brand-gold focus:border-brand-gold w-full md:w-64 min-h-[44px]"
             />
           </div>
-          <button className="p-2 border border-gray-300 rounded-md text-gray-500 hover:bg-gray-50 min-h-[44px] min-w-[44px] flex items-center justify-center">
-            <Filter className="h-4 w-4" />
+          <button
+            type="submit"
+            className="px-3 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50 min-h-[44px] flex items-center justify-center"
+          >
+            Search
           </button>
-        </div>
+        </form>
       </div>
 
       {/* Transactions List */}

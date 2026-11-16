@@ -28,8 +28,8 @@ export async function createEmailTemplate(formData: FormData) {
     .insert([{
       org_id: profile.org_id,
       name,
-      subject,
-      body
+      subject_template: subject,
+      body_template: body
     }])
     .select()
 
@@ -66,8 +66,8 @@ export async function updateEmailTemplate(id: string, formData: FormData) {
     .from('email_templates')
     .update({
       name,
-      subject,
-      body
+      subject_template: subject,
+      body_template: body
     })
     .eq('id', id)
     .eq('org_id', profile.org_id)

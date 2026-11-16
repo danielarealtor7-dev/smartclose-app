@@ -45,9 +45,13 @@ export const TransactionSchema = z.object({
   commission_tc: optionalNumber,
   financing_type: FinancingTypeSchema.default('CONVENTIONAL'),
   
-  // People (Names)
+  // People (Names & Contact Info)
   buyer_names: z.string().optional().nullable(),
+  buyer_email: z.string().optional().nullable(),
+  buyer_phone: z.string().optional().nullable(),
   seller_names: z.string().optional().nullable(),
+  seller_email: z.string().optional().nullable(),
+  seller_phone: z.string().optional().nullable(),
   
   // Contacts (IDs)
   buyer_agent_id: optionalUuid,

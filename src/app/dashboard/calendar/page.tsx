@@ -158,11 +158,44 @@ export default function CalendarPage() {
           </div>
         ) : (
           <div className="p-6">
-            <div className="text-center text-text-muted py-12">
-              <Home className="w-12 h-12 mx-auto text-gray-300 mb-4" />
-              <p className="text-lg">List view is selected.</p>
-              <p>For a full agenda experience, we display events chronologically here.</p>
-            </div>
+            {events.length === 0 ? (
+              <div className="text-center text-text-muted py-12">
+                <Home className="w-12 h-12 mx-auto text-gray-300 mb-4" />
+                <p className="text-lg font-medium text-brand-black">No scheduled events</p>
+                <p className="text-sm">Important dates and closings will appear chronologically here.</p>
+              </div>
+            ) : (
+              <ul className="divide-y divide-gray-100">
+                {[...events]
+                  .sort((a, b) => a.date.localeCompare(b.date))
+                  .map((event) => (
+                    <li key={event.id} className="py-3 flex items-center justify-between gap-4 hover:bg-gray-50 px-3 rounded-lg transition-colors">
+                      <div className="flex items-center gap-3">
+                        <span className="text-xs font-mono font-semibold px-2.5 py-1 bg-gray-100 rounded text-brand-black">
+                          {event.date}
+                        </span>
+                        {event.isClosing && (
+                          <span className="inline-flex items-center gap-1 text-xs font-bold bg-brand-gold text-brand-black px-2 py-0.5 rounded">
+                            <Key className="w-3 h-3" /> CLOSING
+                          </span>
+                        )}
+                        <Link
+                          href={`/dashboard/transactions/${event.txId}`}
+                          className="text-sm font-medium text-brand-black hover:text-brand-gold hover:underline"
+                        >
+                          {event.title}
+                        </Link>
+                      </div>
+                      <Link
+                        href={`/dashboard/transactions/${event.txId}`}
+                        className="text-xs font-semibold text-brand-gold hover:underline shrink-0"
+                      >
+                        View Transaction →
+                      </Link>
+                    </li>
+                  ))}
+              </ul>
+            )}
           </div>
         )}
       </div>

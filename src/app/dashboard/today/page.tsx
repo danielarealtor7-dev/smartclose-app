@@ -6,6 +6,9 @@ import { CheckCircle2, Clock, AlertTriangle, ArrowRight, Loader2 } from 'lucide-
 import { categorizeUrgency, type UrgencyCategory } from '@/utils/dates'
 
 import { getTodayDashboardItems, type DashboardItem } from '@/app/actions/dashboard'
+import { updateTaskStatus } from '@/app/actions/tasks'
+import { completeTransactionDate } from '@/app/actions/dates'
+import { updateTransactionStatus } from '@/app/dashboard/transactions/actions'
 
 const CATEGORY_TITLES: Record<UrgencyCategory, string> = {
   OVERDUE: 'Overdue',
@@ -100,8 +103,17 @@ export default function TodayDashboard() {
             <button 
               className="p-2 text-gray-400 hover:text-green-600 rounded-md hover:bg-green-50 transition-colors"
               title="Mark Completed"
-              onClick={() => {
+              onClick={async () => {
                 setItems(prev => prev.map(i => i.id === item.id ? { ...i, status: 'COMPLETED' } : i))
+                if (item.id.startsWith('task-')) {
+                  const taskId = item.id.replace('task-', '')
+                  await updateTaskStatus(taskId, item.transactionId, 'COMPLETED')
+                } else if (item.id.startsWith('date-')) {
+                  const dateId = item.id.replace('date-', '')
+                  await completeTransactionDate(dateId, item.transactionId)
+                } else if (item.id.startsWith('closing-')) {
+                  await updateTransactionStatus(item.transactionId, 'CLOSED')
+                }
               }}
             >
               <CheckCircle2 className="w-5 h-5" />

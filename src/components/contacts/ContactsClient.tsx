@@ -1,8 +1,8 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { Users, Mail, Phone, Plus, Pencil, Trash2 } from 'lucide-react'
+import { Users, Mail, Phone, Plus, Pencil, Trash2, Search } from 'lucide-react'
 import { ContactForm, ContactData } from '@/components/contacts/ContactForm'
 import { deleteContact } from '@/app/actions/contacts'
 import { useRouter } from 'next/navigation'
@@ -22,6 +22,22 @@ export function ContactsClient({ initialContacts }: { initialContacts: ContactIt
   const [editingContact, setEditingContact] = useState<ContactData | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [roleFilter, setRoleFilter] = useState('ALL')
+
+  const filteredContacts = useMemo(() => {
+    return (initialContacts || []).filter((c) => {
+      const fullName = `${c.first_name || ''} ${c.last_name || ''}`.toLowerCase()
+      const email = (c.email || '').toLowerCase()
+      const phone = (c.phone || '').toLowerCase()
+      const q = searchQuery.toLowerCase().trim()
+      const matchesSearch = !q || fullName.includes(q) || email.includes(q) || phone.includes(q)
+      const matchesRole =
+        roleFilter === 'ALL' ||
+        (c.role_type || '').toUpperCase().includes(roleFilter.toUpperCase())
+      return matchesSearch && matchesRole
+    })
+  }, [initialContacts, searchQuery, roleFilter])
 
   const handleDelete = async (id: string, name: string) => {
     if (!window.confirm(`Are you sure you want to delete contact "${name}"?`)) {
@@ -67,6 +83,35 @@ export function ContactsClient({ initialContacts }: { initialContacts: ContactIt
         </div>
       )}
       
+      {/* Search and Role Filter */}
+      {initialContacts && initialContacts.length > 0 && (
+        <div className="flex flex-col sm:flex-row gap-3 justify-between bg-white p-4 rounded-xl border border-gray-200 shadow-xs">
+          <div className="relative flex-1 max-w-md">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <input
+              type="text"
+              placeholder="Search by name, email, or phone..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-9 pr-4 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-gold"
+            />
+          </div>
+          <select
+            value={roleFilter}
+            onChange={(e) => setRoleFilter(e.target.value)}
+            className="px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-brand-gold"
+          >
+            <option value="ALL">All Roles ({initialContacts.length})</option>
+            <option value="REALTOR">Realtors / Agents</option>
+            <option value="LENDER">Lenders</option>
+            <option value="TITLE">Title Companies</option>
+            <option value="ESCROW">Escrow Agents</option>
+            <option value="INSPECTOR">Inspectors</option>
+            <option value="CLIENT">Clients</option>
+          </select>
+        </div>
+      )}
+
       {!initialContacts || initialContacts.length === 0 ? (
         <EmptyState 
           title="No contacts found"
@@ -90,7 +135,7 @@ export function ContactsClient({ initialContacts }: { initialContacts: ContactIt
               </tr>
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
-              {initialContacts.map((contact) => (
+              {filteredContacts.map((contact) => (
                 <tr key={contact.id} className="hover:bg-gray-50 transition-colors">
                   <td className="px-6 py-4 whitespace-nowrap">
                     <div className="text-sm font-medium text-brand-black">{contact.first_name} {contact.last_name}</div>

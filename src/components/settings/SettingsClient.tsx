@@ -204,7 +204,7 @@ export function SettingsClient({ initialTemplates }: { initialTemplates: Templat
                   >
                     <option value="">Any</option>
                     <option value="BUYER">Buyer</option>
-                    <option value="SELLER">Seller</option>
+                    <option value="LISTING">Listing (Seller)</option>
                     <option value="DUAL">Dual</option>
                   </select>
                 </div>
@@ -242,10 +242,9 @@ export function SettingsClient({ initialTemplates }: { initialTemplates: Templat
                   <option value="">Any</option>
                   <option value="SINGLE_FAMILY">Single Family</option>
                   <option value="CONDO">Condo</option>
-                  <option value="TOWNHOUSE">Townhouse</option>
-                  <option value="MULTI_FAMILY">Multi-Family</option>
-                  <option value="COMMERCIAL">Commercial</option>
-                  <option value="LAND">Land</option>
+                  <option value="MANUFACTURED">Manufactured Home</option>
+                  <option value="NEW_CONSTRUCTION">New Construction</option>
+                  <option value="OTHER">Other</option>
                 </select>
               </div>
 

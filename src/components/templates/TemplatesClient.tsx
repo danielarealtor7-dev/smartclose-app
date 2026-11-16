@@ -9,8 +9,10 @@ import { useRouter } from 'next/navigation'
 interface EmailTemplateItem {
   id: string
   name: string
-  subject: string
-  body: string
+  subject?: string
+  body?: string
+  subject_template?: string
+  body_template?: string
 }
 
 export function TemplatesClient({ initialTemplates }: { initialTemplates: EmailTemplateItem[] }) {
@@ -112,9 +114,9 @@ export function TemplatesClient({ initialTemplates }: { initialTemplates: EmailT
                     </button>
                   </div>
                 </div>
-                <p className="text-sm text-gray-600 mb-3 font-medium">Subject: {t.subject}</p>
+                <p className="text-sm text-gray-600 mb-3 font-medium">Subject: {t.subject_template || t.subject}</p>
                 <div className="text-sm text-gray-500 line-clamp-3 bg-gray-50 p-3 rounded border border-gray-100">
-                  {t.body}
+                  {t.body_template || t.body}
                 </div>
               </div>
             </div>
@@ -169,7 +171,7 @@ export function TemplatesClient({ initialTemplates }: { initialTemplates: EmailT
                   name="subject"
                   id="subject"
                   required
-                  defaultValue={editingTemplate?.subject || ''}
+                  defaultValue={editingTemplate?.subject_template || editingTemplate?.subject || ''}
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-gold focus:border-brand-gold outline-none transition-all"
                   placeholder="e.g. Introduction - {{property_address}}"
                 />
@@ -184,7 +186,7 @@ export function TemplatesClient({ initialTemplates }: { initialTemplates: EmailT
                   id="body"
                   rows={6}
                   required
-                  defaultValue={editingTemplate?.body || ''}
+                  defaultValue={editingTemplate?.body_template || editingTemplate?.body || ''}
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-gold focus:border-brand-gold outline-none transition-all"
                   placeholder="Hello {{buyer_name}}, welcome to the transaction..."
                 />

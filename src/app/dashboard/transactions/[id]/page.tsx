@@ -101,7 +101,11 @@ export default async function TransactionOverviewPage({
           <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-4">Parties</h3>
           <dl className="space-y-2.5 text-sm">
             <Row label="Buyer(s)" value={tx.buyer_names || '—'} />
+            {tx.buyer_email && <Row label="Buyer Email" value={tx.buyer_email} />}
+            {tx.buyer_phone && <Row label="Buyer Phone" value={tx.buyer_phone} />}
             <Row label="Seller(s)" value={tx.seller_names || '—'} />
+            {tx.seller_email && <Row label="Seller Email" value={tx.seller_email} />}
+            {tx.seller_phone && <Row label="Seller Phone" value={tx.seller_phone} />}
           </dl>
         </div>
 

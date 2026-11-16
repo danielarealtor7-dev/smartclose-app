@@ -3,6 +3,17 @@
 import { createClient } from '@/utils/supabase/server'
 import { revalidatePath } from 'next/cache'
 
+const ROLE_ALIASES: Record<string, string[]> = {
+  REALTOR: ['REALTOR', 'Realtor', 'BUYER_AGENT', 'LISTING_AGENT', 'Buyer Agent', 'Listing Agent'],
+  BUYER_AGENT: ['REALTOR', 'Realtor', 'BUYER_AGENT', 'LISTING_AGENT', 'Buyer Agent', 'Listing Agent'],
+  LISTING_AGENT: ['REALTOR', 'Realtor', 'BUYER_AGENT', 'LISTING_AGENT', 'Buyer Agent', 'Listing Agent'],
+  LENDER: ['LENDER', 'Lender', 'Loan Officer'],
+  TITLE: ['TITLE', 'Title Company', 'Title'],
+  ESCROW: ['ESCROW', 'Escrow Agent', 'Escrow Officer', 'Escrow'],
+  INSPECTOR: ['INSPECTOR', 'Inspector', 'Property Inspector'],
+  CLIENT: ['CLIENT', 'Client', 'Buyer', 'Seller'],
+}
+
 export async function getContactsByRole(roleType: string) {
   const supabase = await createClient()
 
@@ -12,11 +23,14 @@ export async function getContactsByRole(roleType: string) {
   const { data: userData } = await supabase.from('users').select('org_id').eq('auth_id', user.id).single()
   if (!userData?.org_id) return { data: null, error: 'No org found' }
 
+  const normalizedKey = roleType.toUpperCase().trim()
+  const matchingRoles = ROLE_ALIASES[normalizedKey] || [roleType]
+
   const { data, error } = await supabase
     .from('contacts')
     .select('*')
     .eq('org_id', userData.org_id)
-    .eq('role_type', roleType)
+    .in('role_type', matchingRoles)
     .order('first_name', { ascending: true })
 
   return { data, error: error?.message }
@@ -47,6 +61,7 @@ export async function updateContact(id: string, contactData: { first_name: strin
   }
 
   revalidatePath('/dashboard/contacts')
+  revalidatePath('/dashboard/transactions', 'layout')
   return { data, error: null }
 }
 
@@ -97,6 +112,7 @@ export async function createContact(contactData: { first_name: string, last_name
   }
 
   revalidatePath('/dashboard/contacts')
+  revalidatePath('/dashboard/transactions', 'layout')
   return { data, error: null }
 }
 export async function getAllContacts() {
@@ -151,4 +167,49 @@ export async function updateTransactionContactRole(
   revalidatePath(`/dashboard/transactions/${transactionId}`)
   return { success: true }
 }
+
+export async function updateTransactionPrincipals(
+  transactionId: string,
+  data: {
+    buyer_names?: string | null
+    buyer_email?: string | null
+    buyer_phone?: string | null
+    seller_names?: string | null
+    seller_email?: string | null
+    seller_phone?: string | null
+  }
+) {
+  const supabase = await createClient()
+
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Unauthorized' }
+  const { data: userData } = await supabase.from('users').select('org_id').eq('auth_id', user.id).single()
+  if (!userData?.org_id) return { error: 'No org found' }
+
+  const payload: Record<string, string | null> = {}
+  for (const [k, v] of Object.entries(data)) {
+    payload[k] = v && v.trim() ? v.trim() : null
+  }
+
+  const { error } = await supabase
+    .from('transactions')
+    .update({
+      ...payload,
+      updated_at: new Date().toISOString()
+    })
+    .eq('id', transactionId)
+    .eq('org_id', userData.org_id)
+
+  if (error) {
+    console.error('Error updating transaction principals:', error)
+    return { error: error.message }
+  }
+
+  revalidatePath(`/dashboard/transactions/${transactionId}/contacts`)
+  revalidatePath(`/dashboard/transactions/${transactionId}`)
+  revalidatePath(`/dashboard/transactions/${transactionId}/communication`)
+  revalidatePath('/dashboard/transactions')
+  return { success: true }
+}
+
 

@@ -9,7 +9,7 @@ import type { z } from 'zod'
 import { createTransaction, updateTransaction } from '@/app/dashboard/transactions/actions'
 import { useRouter } from 'next/navigation'
 import { TasksDiffModal } from './TasksDiffModal'
-import { diffTransactionTasks, applyTransactionTasksDiff } from '@/app/actions/tasks'
+import { diffTransactionTasks, applyTransactionTasksDiff, generateTransactionTasks } from '@/app/actions/tasks'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { ContactSelector } from './ContactSelector'
 
@@ -76,6 +76,20 @@ export function TransactionForm({ initialData }: TransactionFormProps) {
 
       if (initialData?.id && addedTasks && removedTaskIds) {
         await applyTransactionTasksDiff(initialData.id, addedTasks, removedTaskIds)
+      } else if (!initialData?.id && response.data?.id) {
+        try {
+          const initialTasks = await generateTransactionTasks(
+            response.data.id,
+            data.transaction_side,
+            data.property_type,
+            data.financing_type
+          )
+          if (initialTasks.length > 0) {
+            await applyTransactionTasksDiff(response.data.id, initialTasks, [])
+          }
+        } catch (err) {
+          console.error('Error generating initial tasks:', err)
+        }
       }
 
       router.push(`/dashboard/transactions/${response.data.id}`)
@@ -189,15 +203,38 @@ export function TransactionForm({ initialData }: TransactionFormProps) {
         </div>
       </Accordion>
 
-      <Accordion title="Clients (Buyers / Sellers)" defaultOpen={false}>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-sm font-medium text-brand-black mb-1">Buyer(s) Names</label>
-            <input {...register('buyer_names')} type="text" placeholder="John Doe, Jane Doe" className="w-full rounded-md border border-gray-300 p-2 focus:ring-brand-gold focus:border-brand-gold min-h-[44px]" />
+      <Accordion title="Clients (Buyers / Sellers)" defaultOpen={true}>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="space-y-3 p-3 bg-gray-50/60 rounded-lg border border-gray-100">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500">Buyer Details</h4>
+            <div>
+              <label className="block text-sm font-medium text-brand-black mb-1">Buyer(s) Names</label>
+              <input {...register('buyer_names')} type="text" placeholder="John Doe, Jane Doe" className="w-full rounded-md border border-gray-300 p-2 bg-white focus:ring-brand-gold focus:border-brand-gold min-h-[44px]" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-brand-black mb-1">Buyer Email</label>
+              <input {...register('buyer_email')} type="email" placeholder="buyer@email.com" className="w-full rounded-md border border-gray-300 p-2 bg-white focus:ring-brand-gold focus:border-brand-gold min-h-[44px]" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-brand-black mb-1">Buyer Phone</label>
+              <input {...register('buyer_phone')} type="tel" placeholder="(555) 123-4567" className="w-full rounded-md border border-gray-300 p-2 bg-white focus:ring-brand-gold focus:border-brand-gold min-h-[44px]" />
+            </div>
           </div>
-          <div>
-            <label className="block text-sm font-medium text-brand-black mb-1">Seller(s) Names</label>
-            <input {...register('seller_names')} type="text" placeholder="Acme Corp" className="w-full rounded-md border border-gray-300 p-2 focus:ring-brand-gold focus:border-brand-gold min-h-[44px]" />
+
+          <div className="space-y-3 p-3 bg-gray-50/60 rounded-lg border border-gray-100">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500">Seller Details</h4>
+            <div>
+              <label className="block text-sm font-medium text-brand-black mb-1">Seller(s) Names</label>
+              <input {...register('seller_names')} type="text" placeholder="Acme Corp" className="w-full rounded-md border border-gray-300 p-2 bg-white focus:ring-brand-gold focus:border-brand-gold min-h-[44px]" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-brand-black mb-1">Seller Email</label>
+              <input {...register('seller_email')} type="email" placeholder="seller@email.com" className="w-full rounded-md border border-gray-300 p-2 bg-white focus:ring-brand-gold focus:border-brand-gold min-h-[44px]" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-brand-black mb-1">Seller Phone</label>
+              <input {...register('seller_phone')} type="tel" placeholder="(555) 987-6543" className="w-full rounded-md border border-gray-300 p-2 bg-white focus:ring-brand-gold focus:border-brand-gold min-h-[44px]" />
+            </div>
           </div>
         </div>
       </Accordion>
@@ -255,7 +292,7 @@ export function TransactionForm({ initialData }: TransactionFormProps) {
         </div>
       </Accordion>
 
-      <Accordion title="Key Contacts (Agents, Inspector, Title)" defaultOpen={false}>
+      <Accordion title="Key Contacts (Agents, Inspector, Title)" defaultOpen={true}>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Controller
             control={control}
