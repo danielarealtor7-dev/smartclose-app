@@ -3,17 +3,30 @@
 import { Search, UserCircle, LogOut } from 'lucide-react'
 import { MobileNav } from './MobileNav'
 import { useState } from 'react'
+import { useRouter } from 'next/navigation'
 
 export function Header({ userEmail, userName }: { userEmail?: string, userName?: string }) {
   const [profileOpen, setProfileOpen] = useState(false)
+  const [globalSearch, setGlobalSearch] = useState('')
+  const router = useRouter()
+
+  const handleGlobalSearch = (e: React.FormEvent) => {
+    e.preventDefault()
+    const q = globalSearch.trim()
+    if (!q) {
+      router.push('/dashboard/transactions')
+      return
+    }
+    router.push(`/dashboard/transactions?view=all&search=${encodeURIComponent(q)}`)
+  }
 
   return (
-    <div className="sticky top-0 z-10 flex h-16 flex-shrink-0 bg-white shadow-sm border-b border-gray-200">
+    <div className="sticky top-0 z-10 flex h-16 flex-shrink-0 bg-white/95 backdrop-blur-sm shadow-xs border-b border-gray-200/80">
       <MobileNav />
 
       <div className="flex flex-1 justify-between px-4 sm:px-6 md:px-8">
         <div className="flex flex-1">
-          <form className="flex w-full md:ml-0" action="#" method="GET">
+          <form className="flex w-full md:ml-0" onSubmit={handleGlobalSearch}>
             <label htmlFor="search-field" className="sr-only">
               Search
             </label>
@@ -23,11 +36,12 @@ export function Header({ userEmail, userName }: { userEmail?: string, userName?:
               </div>
               <input
                 id="search-field"
-                className="block h-full w-full border-transparent py-2 pl-8 pr-3 text-gray-900 placeholder-gray-500 focus:border-transparent focus:placeholder-gray-400 focus:outline-none focus:ring-0 sm:text-sm"
-                placeholder="Search transactions, contacts..."
+                value={globalSearch}
+                onChange={(e) => setGlobalSearch(e.target.value)}
+                className="block h-full w-full border-transparent py-2 pl-8 pr-3 text-gray-900 placeholder-gray-400 focus:border-transparent focus:placeholder-gray-500 focus:outline-none focus:ring-0 sm:text-sm bg-transparent"
+                placeholder="Search transactions by address, buyer, or seller..."
                 type="search"
                 name="search"
-                disabled
               />
             </div>
           </form>

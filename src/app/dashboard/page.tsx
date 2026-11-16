@@ -1,6 +1,11 @@
 import { createClient } from '@/utils/supabase/server'
 import { redirect } from 'next/navigation'
-import Link from 'next/link'
+import {
+  DashboardClient,
+  type DashboardTransaction,
+  type DashboardUrgentItem,
+  type DashboardRecentLog,
+} from '@/components/dashboard/DashboardClient'
 
 export default async function DashboardPage() {
   const supabase = await createClient()
@@ -15,78 +20,160 @@ export default async function DashboardPage() {
 
   const { data: profile } = await supabase
     .from('users')
-    .select('org_id')
+    .select('org_id, email')
     .eq('auth_id', user.id)
     .single()
 
-  let activeCount = 0
-  let closedCount = 0
-  let pendingTasksCount = 0
+  const userName =
+    (user.user_metadata?.full_name as string) ||
+    profile?.email?.split('@')[0] ||
+    user.email?.split('@')[0] ||
+    ''
 
-  if (profile?.org_id) {
-    const { count: aCount } = await supabase
+  const now = new Date()
+  const todayNY = now.toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+  const formattedDateNY = now.toLocaleDateString('es-US', {
+    timeZone: 'America/New_York',
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  })
+
+  if (!profile?.org_id) {
+    return (
+      <DashboardClient
+        userName={userName}
+        todayNY={todayNY}
+        formattedDateNY={formattedDateNY}
+        transactions={[]}
+        urgentItems={[]}
+        pendingTasksCount={0}
+        completedTasksCount={0}
+        recentLogs={[]}
+        totalContacts={0}
+      />
+    )
+  }
+
+  const in7DaysDate = new Date(now)
+  in7DaysDate.setDate(in7DaysDate.getDate() + 7)
+  const in7DaysNY = in7DaysDate.toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+
+  const [txRes, tasksRes, datesRes, logsRes, contactsRes] = await Promise.all([
+    supabase
       .from('transactions')
-      .select('*', { count: 'exact', head: true })
+      .select(
+        'id, property_address, city, state, status, price, commission_tc, emd_amount, financing_type, transaction_side, buyer_names, seller_names, effective_date, inspection_deadline, closing_date, created_at, updated_at'
+      )
       .eq('org_id', profile.org_id)
-      .eq('status', 'ACTIVE')
       .eq('is_archived', false)
+      .order('closing_date', { ascending: true }),
 
-    const { count: cCount } = await supabase
-      .from('transactions')
-      .select('*', { count: 'exact', head: true })
-      .eq('org_id', profile.org_id)
-      .eq('status', 'CLOSED')
-      .eq('is_archived', false)
-
-    const { count: tCount } = await supabase
+    supabase
       .from('tasks')
-      .select('id, transactions!inner(org_id, is_archived, status)', { count: 'exact', head: true })
+      .select(
+        'id, title, due_date, status, priority, waiting_on, transaction_id, transactions!inner(id, org_id, is_archived, status, property_address)'
+      )
       .eq('transactions.org_id', profile.org_id)
       .eq('transactions.is_archived', false)
       .neq('transactions.status', 'CLOSED')
-      .in('status', ['TODO', 'PENDING', 'IN_PROGRESS', 'WAITING'])
+      .neq('transactions.status', 'CANCELLED'),
 
-    activeCount = aCount || 0
-    closedCount = cCount || 0
-    pendingTasksCount = tCount || 0
-  }
+    supabase
+      .from('transaction_dates')
+      .select(
+        'id, name, due_date, status, transaction_id, transactions!inner(id, org_id, is_archived, status, property_address)'
+      )
+      .eq('transactions.org_id', profile.org_id)
+      .eq('transactions.is_archived', false)
+      .neq('transactions.status', 'CLOSED')
+      .neq('transactions.status', 'CANCELLED')
+      .in('status', ['PENDING', 'EXTENDED']),
+
+    supabase
+      .from('communication_logs')
+      .select(
+        'id, transaction_id, type, subject, summary, created_at, transactions!inner(id, org_id, property_address)'
+      )
+      .eq('transactions.org_id', profile.org_id)
+      .order('created_at', { ascending: false })
+      .limit(8),
+
+    supabase
+      .from('contacts')
+      .select('*', { count: 'exact', head: true })
+      .eq('org_id', profile.org_id),
+  ])
+
+  const transactions = (txRes.data || []) as DashboardTransaction[]
+  const allTasks = tasksRes.data || []
+
+  let pendingTasksCount = 0
+  let completedTasksCount = 0
+  const urgentItems: DashboardUrgentItem[] = []
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  allTasks.forEach((t: any) => {
+    if (t.status === 'COMPLETED' || t.status === 'DONE' || t.status === 'WAIVED') {
+      completedTasksCount++
+    } else {
+      pendingTasksCount++
+      if (t.due_date && t.due_date <= in7DaysNY) {
+        urgentItems.push({
+          id: `task-${t.id}`,
+          kind: 'TASK',
+          rawId: t.id,
+          transactionId: t.transaction_id,
+          address: t.transactions?.property_address || 'Propiedad',
+          title: t.title,
+          dueDate: t.due_date,
+          priority: t.priority,
+          waitingOn: t.waiting_on,
+        })
+      }
+    }
+  })
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  ;(datesRes.data || []).forEach((d: any) => {
+    if (d.due_date && d.due_date <= in7DaysNY) {
+      urgentItems.push({
+        id: `date-${d.id}`,
+        kind: 'DATE',
+        rawId: d.id,
+        transactionId: d.transaction_id,
+        address: d.transactions?.property_address || 'Propiedad',
+        title: d.name,
+        dueDate: d.due_date,
+      })
+    }
+  })
+
+  urgentItems.sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const recentLogs: DashboardRecentLog[] = (logsRes.data || []).map((l: any) => ({
+    id: l.id,
+    transactionId: l.transaction_id,
+    address: l.transactions?.property_address || 'Propiedad',
+    type: l.type,
+    subject: l.subject,
+    summary: l.summary,
+    createdAt: l.created_at,
+  }))
 
   return (
-    <div>
-      <header className="mb-8">
-        <h2 className="text-2xl font-bold text-brand-black">Overview</h2>
-        <p className="text-sm text-text-muted mt-1">Welcome back to the secure portal.</p>
-      </header>
-
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <Link href="/dashboard/transactions?view=active" className="bg-white rounded-lg shadow-sm p-6 border-t-2 border-brand-gold hover:shadow-md transition-shadow">
-          <h3 className="text-text-main font-semibold text-sm">Active Deals</h3>
-          <p className="text-3xl font-bold text-brand-black mt-2">{activeCount}</p>
-        </Link>
-        <Link href="/dashboard/transactions?view=closed" className="bg-white rounded-lg shadow-sm p-6 border-t-2 border-blue-500 hover:shadow-md transition-shadow">
-          <h3 className="text-text-main font-semibold text-sm">Closed Deals</h3>
-          <p className="text-3xl font-bold text-blue-700 mt-2">{closedCount}</p>
-        </Link>
-        <Link href="/dashboard/today" className="bg-white rounded-lg shadow-sm p-6 border-t-2 border-red-400 hover:shadow-md transition-shadow">
-          <h3 className="text-text-main font-semibold text-sm">Pending Tasks</h3>
-          <p className="text-3xl font-bold text-danger mt-2">{pendingTasksCount}</p>
-        </Link>
-      </div>
-
-      <div className="mt-8 bg-white rounded-lg shadow-sm p-6">
-        <h3 className="text-lg font-medium text-brand-black mb-4">Quick Actions</h3>
-        <div className="flex flex-wrap gap-3">
-          <Link href="/dashboard/today" className="px-4 py-2 bg-brand-gold text-brand-black rounded-md text-sm font-medium hover:bg-gold-hover">
-            Go to Today&apos;s Priorities
-          </Link>
-          <Link href="/dashboard/transactions/new" className="px-4 py-2 bg-brand-black text-white rounded-md text-sm font-medium hover:bg-gray-800">
-            New Transaction
-          </Link>
-          <Link href="/dashboard/contacts" className="px-4 py-2 bg-gray-100 text-gray-800 rounded-md text-sm font-medium hover:bg-gray-200">
-            Manage Contacts
-          </Link>
-        </div>
-      </div>
-    </div>
+    <DashboardClient
+      userName={userName}
+      todayNY={todayNY}
+      formattedDateNY={formattedDateNY}
+      transactions={transactions}
+      urgentItems={urgentItems}
+      pendingTasksCount={pendingTasksCount}
+      completedTasksCount={completedTasksCount}
+      recentLogs={recentLogs}
+      totalContacts={contactsRes.count || 0}
+    />
   )
 }

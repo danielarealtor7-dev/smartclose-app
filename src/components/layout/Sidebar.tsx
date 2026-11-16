@@ -5,20 +5,23 @@ import Image from 'next/image'
 import { usePathname } from 'next/navigation'
 import { 
   Calendar, 
+  CheckSquare,
   Files, 
+  FileText,
   FolderClosed, 
-  Home, 
+  LayoutDashboard, 
   Settings, 
   Users,
   ShieldCheck
 } from 'lucide-react'
 
 const navigation = [
-  { name: 'Today', href: '/dashboard/today', icon: Home },
+  { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
+  { name: 'Today', href: '/dashboard/today', icon: CheckSquare },
   { name: 'Transactions', href: '/dashboard/transactions', icon: Files },
   { name: 'Calendar', href: '/dashboard/calendar', icon: Calendar },
   { name: 'Contacts', href: '/dashboard/contacts', icon: Users },
-  { name: 'Templates', href: '/dashboard/templates', icon: Files },
+  { name: 'Templates', href: '/dashboard/templates', icon: FileText },
   { name: 'Archive', href: '/dashboard/archive', icon: FolderClosed },
   { name: 'Admin', href: '/dashboard/admin', icon: ShieldCheck },
   { name: 'Settings', href: '/dashboard/settings', icon: Settings },
@@ -30,7 +33,7 @@ export function Sidebar() {
   return (
     <div className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-brand-black">
       <div className="flex flex-col flex-1 min-h-0 pt-5 pb-4">
-        <div className="flex items-center flex-shrink-0 px-4 py-4">
+        <Link href="/dashboard" className="flex items-center flex-shrink-0 px-4 py-4">
           <Image
             src="/images/logo2.png"
             alt="SmartClose TC Logo"
@@ -39,10 +42,13 @@ export function Sidebar() {
             className="h-auto w-auto max-h-20 object-contain mx-auto"
             priority
           />
-        </div>
+        </Link>
         <nav className="mt-8 flex-1 px-3 space-y-1">
           {navigation.map((item) => {
-            const isActive = pathname === item.href
+            const isActive =
+              item.href === '/dashboard'
+                ? pathname === '/dashboard'
+                : pathname === item.href || pathname.startsWith(`${item.href}/`)
             return (
               <Link
                 key={item.name}

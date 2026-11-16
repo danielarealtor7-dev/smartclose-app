@@ -5,22 +5,27 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { 
   Calendar, 
+  CheckSquare,
   Files, 
+  FileText,
   FolderClosed, 
-  Home, 
+  LayoutDashboard, 
   Settings, 
+  ShieldCheck,
   Users,
   Menu,
   X
 } from 'lucide-react'
 
 const navigation = [
-  { name: 'Today', href: '/dashboard/today', icon: Home },
+  { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
+  { name: 'Today', href: '/dashboard/today', icon: CheckSquare },
   { name: 'Transactions', href: '/dashboard/transactions', icon: Files },
   { name: 'Calendar', href: '/dashboard/calendar', icon: Calendar },
   { name: 'Contacts', href: '/dashboard/contacts', icon: Users },
-  { name: 'Templates', href: '/dashboard/templates', icon: Files },
+  { name: 'Templates', href: '/dashboard/templates', icon: FileText },
   { name: 'Archive', href: '/dashboard/archive', icon: FolderClosed },
+  { name: 'Admin', href: '/dashboard/admin', icon: ShieldCheck },
   { name: 'Settings', href: '/dashboard/settings', icon: Settings },
 ]
 
@@ -59,12 +64,15 @@ export function MobileNav() {
               </div>
 
               <div className="flex-1 h-0 pt-5 pb-4 overflow-y-auto">
-                <div className="flex-shrink-0 flex items-center px-4">
+                <Link href="/dashboard" onClick={() => setIsOpen(false)} className="flex-shrink-0 flex items-center px-4">
                   <span className="text-xl font-bold text-white tracking-tight">SmartClose TC</span>
-                </div>
+                </Link>
                 <nav className="mt-8 px-2 space-y-1">
                   {navigation.map((item) => {
-                    const isActive = pathname === item.href
+                    const isActive =
+                      item.href === '/dashboard'
+                        ? pathname === '/dashboard'
+                        : pathname === item.href || pathname.startsWith(`${item.href}/`)
                     return (
                       <Link
                         key={item.name}
