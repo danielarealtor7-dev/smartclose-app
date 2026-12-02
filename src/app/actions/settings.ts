@@ -44,6 +44,7 @@ export async function createTaskTemplate(formData: FormData) {
   }
 
   revalidatePath('/dashboard/settings')
+  revalidatePath('/dashboard/templates')
   return { success: true, data }
 }
 
@@ -89,6 +90,7 @@ export async function updateTaskTemplate(id: string, formData: FormData) {
   }
 
   revalidatePath('/dashboard/settings')
+  revalidatePath('/dashboard/templates')
   return { success: true, data }
 }
 
@@ -120,6 +122,56 @@ export async function deleteTaskTemplate(id: string) {
     return { error: 'Failed to delete template' }
   }
 
+  revalidatePath('/dashboard/settings')
+  revalidatePath('/dashboard/templates')
+  return { success: true }
+}
+
+export async function createTaskTemplateItem(
+  templateId: string,
+  payload: { title: string; category?: string; priority?: string; description?: string }
+) {
+  const supabase = await createClient()
+  const { data: userData } = await supabase.auth.getUser()
+  if (!userData?.user) return { error: 'Not authenticated' }
+
+  const title = payload.title.trim()
+  if (!title) return { error: 'Task title is required' }
+
+  const { data, error } = await supabase
+    .from('task_template_items')
+    .insert({
+      template_id: templateId,
+      title,
+      category: payload.category?.trim() || 'GENERAL',
+      priority: payload.priority || 'MEDIUM',
+      description: payload.description?.trim() || null,
+    })
+    .select()
+    .single()
+
+  if (error) {
+    console.error('Error creating template item:', error)
+    return { error: 'Failed to add task item' }
+  }
+
+  revalidatePath('/dashboard/templates')
+  revalidatePath('/dashboard/settings')
+  return { success: true, data }
+}
+
+export async function deleteTaskTemplateItem(itemId: string) {
+  const supabase = await createClient()
+  const { data: userData } = await supabase.auth.getUser()
+  if (!userData?.user) return { error: 'Not authenticated' }
+
+  const { error } = await supabase.from('task_template_items').delete().eq('id', itemId)
+  if (error) {
+    console.error('Error deleting template item:', error)
+    return { error: 'Failed to delete task item' }
+  }
+
+  revalidatePath('/dashboard/templates')
   revalidatePath('/dashboard/settings')
   return { success: true }
 }
