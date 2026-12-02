@@ -29,6 +29,7 @@ import {
 import { updateTransactionStatus } from '@/app/dashboard/transactions/actions'
 import { updateTaskStatus } from '@/app/actions/tasks'
 import { completeTransactionDate } from '@/app/actions/dates'
+import { updateTCBilling, markPostCloseMilestone } from '@/app/actions/billing'
 import {
   checkTransactionCompleteness,
   normalizeAddress,
@@ -53,6 +54,15 @@ export interface DashboardTransaction {
   closing_date?: string | null
   created_at: string
   updated_at?: string | null
+  tc_fee_status?: string | null
+  tc_fee_payer?: string | null
+  tc_fee_invoiced_at?: string | null
+  tc_fee_paid_at?: string | null
+  lender_last_checkin_at?: string | null
+  lender_checkin_status?: string | null
+  post_close_review_sent_at?: string | null
+  post_close_referral_sent_at?: string | null
+  post_close_anniversary_sent_at?: string | null
 }
 
 export interface DashboardUrgentItem {
@@ -167,8 +177,56 @@ export function DashboardClient({
   const closedVolume = closedDeals.reduce((acc, t) => acc + Number(t.price || 0), 0)
 
   const pipelineCommission = activeDeals.reduce((acc, t) => acc + Number(t.commission_tc || 0), 0)
-  const earnedCommission = closedDeals.reduce((acc, t) => acc + Number(t.commission_tc || 0), 0)
+  const receivableCommission = closedDeals
+    .filter((t) => t.tc_fee_status !== 'PAID')
+    .reduce((acc, t) => acc + Number(t.commission_tc || 0), 0)
+  const collectedCommission = closedDeals
+    .filter((t) => t.tc_fee_status === 'PAID')
+    .reduce((acc, t) => acc + Number(t.commission_tc || 0), 0)
   const activeEmdTotal = activeDeals.reduce((acc, t) => acc + Number(t.emd_amount || 0), 0)
+
+  // Post-close retention opportunities (3d review, 30d referral, 365d anniversary)
+  const postCloseOpportunities = closedDeals
+    .filter((t) => Boolean(t.closing_date))
+    .flatMap((t) => {
+      const daysSinceClose = diffDaysISO(todayNY, t.closing_date!)
+      const items: Array<{
+        id: string
+        tx: DashboardTransaction
+        milestone: 'REVIEW_3D' | 'REFERRAL_30D' | 'ANNIVERSARY_365D'
+        label: string
+        daysSinceClose: number
+      }> = []
+
+      if (daysSinceClose >= 3 && !t.post_close_review_sent_at) {
+        items.push({
+          id: `${t.id}-review`,
+          tx: t,
+          milestone: 'REVIEW_3D',
+          label: 'Pedir Reseña (+3 días)',
+          daysSinceClose,
+        })
+      }
+      if (daysSinceClose >= 30 && !t.post_close_referral_sent_at) {
+        items.push({
+          id: `${t.id}-referral`,
+          tx: t,
+          milestone: 'REFERRAL_30D',
+          label: 'Pedir Referido (+30 días)',
+          daysSinceClose,
+        })
+      }
+      if (daysSinceClose >= 365 && !t.post_close_anniversary_sent_at) {
+        items.push({
+          id: `${t.id}-anniversary`,
+          tx: t,
+          milestone: 'ANNIVERSARY_365D',
+          label: 'Aniversario de Casa (+1 año)',
+          daysSinceClose,
+        })
+      }
+      return items
+    })
 
   const closingSoonDeals = activeDeals.filter((t) => {
     if (!t.closing_date) return false
@@ -440,7 +498,8 @@ export function DashboardClient({
               {formatMoney(pipelineCommission)}
             </p>
             <p className="text-xs text-gray-500 mt-0.5 truncate">
-              Cobrada: <span className="font-medium text-gray-700">{formatMoney(earnedCommission)}</span>
+              Por cobrar: <span className="font-medium text-amber-700">{formatMoney(receivableCommission)}</span> · Cobrada:{' '}
+              <span className="font-medium text-emerald-700">{formatMoney(collectedCommission)}</span>
             </p>
           </div>
         </button>
@@ -750,14 +809,27 @@ export function DashboardClient({
 
             <div className="bg-white p-5 rounded-xl border border-gray-200/80 shadow-2xs">
               <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-gray-500">
-                <span>Comisión TC Cerrada</span>
-                <DollarSign className="w-4 h-4 text-blue-600" />
+                <span>Por Cobrar (Cerradas)</span>
+                <AlertTriangle className="w-4 h-4 text-amber-600" />
               </div>
-              <p className="text-2xl font-bold text-blue-700 mt-2">
-                {formatMoney(earnedCommission, 2)}
+              <p className="text-2xl font-bold text-amber-700 mt-2">
+                {formatMoney(receivableCommission, 2)}
               </p>
               <p className="text-xs text-gray-500 mt-1">
-                En {closedDeals.length} transacciones cerradas
+                Facturadas o pendientes de cobro
+              </p>
+            </div>
+
+            <div className="bg-white p-5 rounded-xl border border-gray-200/80 shadow-2xs">
+              <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-gray-500">
+                <span>Realmente Cobrada (Paid)</span>
+                <DollarSign className="w-4 h-4 text-emerald-600" />
+              </div>
+              <p className="text-2xl font-bold text-emerald-700 mt-2">
+                {formatMoney(collectedCommission, 2)}
+              </p>
+              <p className="text-xs text-gray-500 mt-1">
+                Dinero ya ingresado de cierres pagados
               </p>
             </div>
 
@@ -771,23 +843,142 @@ export function DashboardClient({
               </p>
               <p className="text-xs text-gray-500 mt-1">Earnest Money en contratos activos</p>
             </div>
+          </div>
 
-            <div className="bg-white p-5 rounded-xl border border-gray-200/80 shadow-2xs">
-              <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-gray-500">
-                <span>Promedio Comisión TC</span>
-                <CheckCircle2 className="w-4 h-4 text-gray-500" />
+          {/* TC Billing & Collection Table for Closed Deals */}
+          <div className="bg-white rounded-xl border border-gray-200/80 shadow-2xs overflow-hidden">
+            <div className="px-5 py-4 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-brand-black">
+                  Facturación y Cobro de Tarifa TC ({closedDeals.length} cierres)
+                </h3>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Controla quién paga (Title o Agent), marca los cobros recibidos y envía recordatorios si han pasado 7+ días sin pago.
+                </p>
               </div>
-              <p className="text-2xl font-bold text-brand-black mt-2">
-                {activeDeals.length + closedDeals.length > 0
-                  ? formatMoney(
-                      (pipelineCommission + earnedCommission) /
-                        (activeDeals.length + closedDeals.length),
-                      2
-                    )
-                  : '$0.00'}
-              </p>
-              <p className="text-xs text-gray-500 mt-1">Por expediente gestionado</p>
             </div>
+
+            {closedDeals.length === 0 ? (
+              <div className="p-8 text-center text-xs text-gray-500">
+                Cuando marques un expediente como <strong>Closed</strong>, aparecerá aquí con su factura lista para seguimiento de cobro.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm text-left">
+                  <thead className="bg-gray-50/80 text-[11px] font-semibold uppercase tracking-wider text-gray-500 border-b border-gray-100">
+                    <tr>
+                      <th className="px-5 py-3">Propiedad / Cierre</th>
+                      <th className="px-4 py-3">Tarifa TC</th>
+                      <th className="px-4 py-3">Paga</th>
+                      <th className="px-4 py-3">Estado Cobro</th>
+                      <th className="px-4 py-3 text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {closedDeals.map((tx) => {
+                      const feeStatus = tx.tc_fee_status || 'PENDING_INVOICE'
+                      const daysSinceInvoiced = tx.tc_fee_invoiced_at
+                        ? diffDaysISO(todayNY, tx.tc_fee_invoiced_at.slice(0, 10))
+                        : tx.closing_date
+                        ? diffDaysISO(todayNY, tx.closing_date)
+                        : 0
+                      const needsReminder = feeStatus !== 'PAID' && daysSinceInvoiced >= 7
+
+                      return (
+                        <tr key={tx.id} className="hover:bg-gray-50/60">
+                          <td className="px-5 py-3">
+                            <Link href={`/dashboard/transactions/${tx.id}`} className="font-semibold text-brand-black hover:text-brand-gold block">
+                              {tx.property_address}
+                            </Link>
+                            <span className="text-xs text-gray-500">Cerrada: {formatShortDate(tx.closing_date)}</span>
+                          </td>
+                          <td className="px-4 py-3 font-semibold text-brand-black">
+                            {tx.commission_tc ? formatMoney(Number(tx.commission_tc), 2) : '—'}
+                          </td>
+                          <td className="px-4 py-3">
+                            <select
+                              value={tx.tc_fee_payer || 'TITLE'}
+                              onChange={async (e) => {
+                                await updateTCBilling(tx.id, {
+                                  tc_fee_payer: e.target.value as 'TITLE' | 'AGENT' | 'BUYER' | 'SELLER',
+                                })
+                                router.refresh()
+                              }}
+                              className="text-xs border border-gray-300 rounded px-2 py-1 bg-white"
+                            >
+                              <option value="TITLE">Title Co</option>
+                              <option value="AGENT">Agent</option>
+                              <option value="BUYER">Buyer</option>
+                              <option value="SELLER">Seller</option>
+                            </select>
+                          </td>
+                          <td className="px-4 py-3">
+                            {feeStatus === 'PAID' ? (
+                              <span className="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-100 text-emerald-800">
+                                Pagada
+                              </span>
+                            ) : feeStatus === 'INVOICED' ? (
+                              <div className="flex flex-col gap-1">
+                                <span className="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-blue-100 text-blue-800 w-fit">
+                                  Facturada
+                                </span>
+                                {needsReminder && (
+                                  <span className="text-[11px] text-red-600 font-semibold">
+                                    ⚠️ +{daysSinceInvoiced}d sin cobro
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-amber-100 text-amber-800">
+                                Pendiente Facturar
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              {feeStatus !== 'PAID' && (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={busyId === `bill-${tx.id}`}
+                                    onClick={async () => {
+                                      setBusyId(`bill-${tx.id}`)
+                                      await updateTCBilling(tx.id, {
+                                        tc_fee_status: 'INVOICED',
+                                        generateReminderDraft: true,
+                                      })
+                                      setBusyId(null)
+                                      router.refresh()
+                                    }}
+                                    className="px-2.5 py-1 text-xs font-medium text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-md"
+                                    title="Generar borrador de factura / recordatorio (+7 días)"
+                                  >
+                                    {needsReminder ? 'Recordatorio 7d' : 'Facturar'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busyId === `paid-${tx.id}`}
+                                    onClick={async () => {
+                                      setBusyId(`paid-${tx.id}`)
+                                      await updateTCBilling(tx.id, { tc_fee_status: 'PAID' })
+                                      setBusyId(null)
+                                      router.refresh()
+                                    }}
+                                    className="px-2.5 py-1 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md"
+                                  >
+                                    Marcar Pagada
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -1123,6 +1314,54 @@ export function DashboardClient({
           </div>
 
           <div className="space-y-4">
+            {/* Post-Close Retention Engine (3d / 30d / 365d) */}
+            <div className="bg-white rounded-xl border border-gray-200/80 shadow-2xs overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-bold text-brand-black">
+                    Seguimiento Post-Cierre ({postCloseOpportunities.length})
+                  </h3>
+                  <p className="text-[11px] text-gray-500">Reseñas 3d · Referidos 30d · Aniversarios 365d</p>
+                </div>
+              </div>
+              {postCloseOpportunities.length === 0 ? (
+                <div className="p-5 text-xs text-gray-500 text-center">
+                  No hay seguimientos post-cierre pendientes por ahora.
+                </div>
+              ) : (
+                <ul className="divide-y divide-gray-100 max-h-72 overflow-y-auto">
+                  {postCloseOpportunities.map((item) => (
+                    <li key={item.id} className="p-4 hover:bg-gray-50/70 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">
+                          {item.label}
+                        </span>
+                        <span className="text-[11px] text-gray-400">
+                          Hace {item.daysSinceClose}d
+                        </span>
+                      </div>
+                      <p className="text-xs font-semibold text-brand-black truncate">
+                        {item.tx.property_address} · {item.tx.buyer_names || 'Cliente'}
+                      </p>
+                      <button
+                        type="button"
+                        disabled={busyId === item.id}
+                        onClick={async () => {
+                          setBusyId(item.id)
+                          await markPostCloseMilestone(item.tx.id, item.milestone)
+                          setBusyId(null)
+                          router.refresh()
+                        }}
+                        className="w-full py-1.5 text-xs font-semibold bg-brand-black text-white hover:bg-gray-800 rounded-md transition-colors disabled:opacity-50"
+                      >
+                        Generar Borrador de Seguimiento
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
             <div className="bg-white p-5 rounded-xl border border-gray-200/80 shadow-2xs flex items-center justify-between">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">

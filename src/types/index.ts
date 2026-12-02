@@ -72,6 +72,18 @@ export const TransactionSchema = z.object({
   is_archived: z.boolean().default(false),
   import_batch_id: optionalUuid,
   import_row_number: z.number().int().nullable().optional(),
+
+  // TC Billing, LOA Check-in & Post-Close Retention
+  tc_fee_status: z.enum(['PENDING_INVOICE', 'INVOICED', 'PAID']).optional().nullable(),
+  tc_fee_payer: z.enum(['TITLE', 'AGENT', 'BUYER', 'SELLER']).optional().nullable(),
+  tc_fee_invoiced_at: z.string().optional().nullable(),
+  tc_fee_paid_at: z.string().optional().nullable(),
+  lender_last_checkin_at: z.string().optional().nullable(),
+  lender_checkin_status: z.string().optional().nullable(),
+  lender_checkin_notes: z.string().optional().nullable(),
+  post_close_review_sent_at: z.string().optional().nullable(),
+  post_close_referral_sent_at: z.string().optional().nullable(),
+  post_close_anniversary_sent_at: z.string().optional().nullable(),
 })
 
 export type Transaction = z.infer<typeof TransactionSchema>

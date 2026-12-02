@@ -5,6 +5,7 @@ import { EmailComposer } from '@/components/communications/EmailComposer'
 import { Transaction, EmailTemplate, CommunicationLog, CommunicationLogType } from '@/types'
 import { Mail, Phone, MessageSquare, FileText, Calendar, Plus, X } from 'lucide-react'
 import { createCommunicationLog } from '@/app/actions/communications'
+import { recordLenderCheckin } from '@/app/actions/billing'
 import { useRouter } from 'next/navigation'
 
 interface CommunicationPageProps {
@@ -23,6 +24,11 @@ export function CommunicationTab({ transaction, templates, logs }: Communication
   const [logFollowUp, setLogFollowUp] = useState('')
   const [logWaitingOn, setLogWaitingOn] = useState('')
   const [isLogging, setIsLogging] = useState(false)
+
+  // LOA Weekly Lender Check-in state
+  const [lenderStatus, setLenderStatus] = useState(transaction.lender_checkin_status || 'IN_PROCESSING')
+  const [lenderNotes, setLenderNotes] = useState(transaction.lender_checkin_notes || '')
+  const [isSavingLender, setIsSavingLender] = useState(false)
 
   // Extract contacts from transaction
   interface ContactItem {
@@ -297,6 +303,92 @@ export function CommunicationTab({ transaction, templates, logs }: Communication
               </div>
             </div>
           </div>
+
+          {/* Weekly LOA Lender Check-in Card */}
+          {transaction.financing_type !== 'CASH' && (
+            <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="font-semibold text-brand-black text-sm">
+                  Seguimiento Semanal Lender (LOA)
+                </h3>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
+                  {transaction.financing_type || 'CONV'}
+                </span>
+              </div>
+
+              {transaction.lender_last_checkin_at && (
+                <p className="text-[11px] text-gray-500">
+                  Último check-in:{' '}
+                  {new Date(transaction.lender_last_checkin_at).toLocaleDateString('en-US', {
+                    timeZone: 'America/New_York',
+                    month: 'short',
+                    day: 'numeric',
+                  })}
+                </p>
+              )}
+
+              <button
+                type="button"
+                disabled={isSavingLender}
+                onClick={async () => {
+                  if (!transaction.id) return
+                  setIsSavingLender(true)
+                  await recordLenderCheckin(transaction.id, {
+                    status: lenderStatus,
+                    createOutreachDraft: true,
+                  })
+                  setIsSavingLender(false)
+                  router.refresh()
+                }}
+                className="w-full py-2 px-3 text-xs font-semibold bg-brand-gold text-brand-black hover:bg-gold-hover rounded-lg transition-colors disabled:opacity-50"
+              >
+                + Borrador Check-in Semanal ({transaction.financing_type || 'CONV'})
+              </button>
+
+              <div className="pt-2 border-t border-gray-100 space-y-2">
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-500">
+                  Registrar Respuesta del Loan Officer
+                </label>
+                <select
+                  value={lenderStatus}
+                  onChange={(e) => setLenderStatus(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs border border-gray-300 rounded-md bg-white"
+                >
+                  <option value="IN_PROCESSING">In Processing</option>
+                  <option value="APPRAISAL_ORDERED">Appraisal Ordered / Pending</option>
+                  <option value="UNDERWRITING">In Underwriting</option>
+                  <option value="CONDITIONAL_APPROVAL">Conditional Approval</option>
+                  <option value="CLEAR_TO_CLOSE">Clear to Close (CTC)</option>
+                  <option value="DELAY_RISK">⚠️ Riesgo de Atraso</option>
+                </select>
+                <textarea
+                  rows={2}
+                  value={lenderNotes}
+                  onChange={(e) => setLenderNotes(e.target.value)}
+                  placeholder="Condiciones pendientes, fecha de appraisal o CTC..."
+                  className="w-full px-2.5 py-1.5 text-xs border border-gray-300 rounded-md"
+                />
+                <button
+                  type="button"
+                  disabled={isSavingLender}
+                  onClick={async () => {
+                    if (!transaction.id) return
+                    setIsSavingLender(true)
+                    await recordLenderCheckin(transaction.id, {
+                      status: lenderStatus,
+                      notes: lenderNotes,
+                      createOutreachDraft: false,
+                    })
+                    setIsSavingLender(false)
+                    router.refresh()
+                  }}
+                  className="w-full py-1.5 px-3 text-xs font-semibold bg-brand-black text-white hover:bg-gray-800 rounded-md transition-colors disabled:opacity-50"
+                >
+                  Guardar Respuesta del Lender
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
       </div>

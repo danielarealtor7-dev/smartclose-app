@@ -64,7 +64,7 @@ export default async function DashboardPage() {
     supabase
       .from('transactions')
       .select(
-        'id, property_address, city, state, status, price, commission_tc, emd_amount, financing_type, transaction_side, buyer_names, seller_names, effective_date, inspection_deadline, closing_date, created_at, updated_at'
+        'id, property_address, city, state, status, price, commission_tc, emd_amount, financing_type, transaction_side, buyer_names, seller_names, effective_date, inspection_deadline, closing_date, created_at, updated_at, tc_fee_status, tc_fee_payer, tc_fee_invoiced_at, tc_fee_paid_at, lender_last_checkin_at, lender_checkin_status, post_close_review_sent_at, post_close_referral_sent_at, post_close_anniversary_sent_at'
       )
       .eq('org_id', profile.org_id)
       .eq('is_archived', false)

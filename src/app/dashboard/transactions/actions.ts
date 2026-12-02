@@ -153,7 +153,7 @@ export async function updateTransactionStatus(id: string, status: string) {
 
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Unauthorized' }
-  const { data: userData } = await supabase.from('users').select('org_id').eq('auth_id', user.id).single()
+  const { data: userData } = await supabase.from('users').select('org_id, id').eq('auth_id', user.id).single()
   if (!userData?.org_id) return { error: 'No organization found' }
 
   const parsedStatus = TransactionStatusSchema.safeParse(status)
@@ -161,30 +161,44 @@ export async function updateTransactionStatus(id: string, status: string) {
     return { error: 'Invalid transaction status.' }
   }
 
-  if (parsedStatus.data === 'ACTIVE') {
-    const { data: tx } = await supabase
-      .from('transactions')
-      .select('price, closing_date, commission_tc')
-      .eq('id', id)
-      .eq('org_id', userData.org_id)
-      .single()
+  const { data: currentTx } = await supabase
+    .from('transactions')
+    .select('property_address, price, closing_date, commission_tc, tc_fee_status, tc_fee_payer')
+    .eq('id', id)
+    .eq('org_id', userData.org_id)
+    .single()
 
-    if (tx) {
-      const completeness = checkTransactionCompleteness(tx)
-      if (!completeness.isComplete) {
-        return {
-          error: `Para activar este expediente primero completa: ${completeness.missingFields.join(', ')}.`,
-        }
+  if (parsedStatus.data === 'ACTIVE' && currentTx) {
+    const completeness = checkTransactionCompleteness(currentTx)
+    if (!completeness.isComplete) {
+      return {
+        error: `Para activar este expediente primero completa: ${completeness.missingFields.join(', ')}.`,
       }
     }
   }
 
+  const nowIso = new Date().toISOString()
+  const updatePayload: Record<string, unknown> = {
+    status: parsedStatus.data,
+    updated_at: nowIso,
+  }
+
+  // When manually closed, auto-prepare TC Fee invoice draft if fee > 0 and not already paid/invoiced
+  const shouldGenerateInvoiceDraft =
+    parsedStatus.data === 'CLOSED' &&
+    currentTx &&
+    Number(currentTx.commission_tc || 0) > 0 &&
+    currentTx.tc_fee_status !== 'PAID' &&
+    currentTx.tc_fee_status !== 'INVOICED'
+
+  if (shouldGenerateInvoiceDraft) {
+    updatePayload.tc_fee_status = 'INVOICED'
+    updatePayload.tc_fee_invoiced_at = nowIso
+  }
+
   const { error } = await supabase
     .from('transactions')
-    .update({
-      status: parsedStatus.data,
-      updated_at: new Date().toISOString(),
-    })
+    .update(updatePayload)
     .eq('id', id)
     .eq('org_id', userData.org_id)
 
@@ -193,11 +207,25 @@ export async function updateTransactionStatus(id: string, status: string) {
     return { error: error.message || 'Failed to update transaction status.' }
   }
 
+  if (shouldGenerateInvoiceDraft && currentTx) {
+    const payer = currentTx.tc_fee_payer || 'TITLE'
+    const feeStr = `$${Number(currentTx.commission_tc).toLocaleString()}`
+    await supabase.from('communication_logs').insert({
+      transaction_id: id,
+      type: 'Email Draft',
+      method: 'Email',
+      subject: `Factura / CDA Tarifa TC (${feeStr}) — ${currentTx.property_address}`,
+      summary: `Borrador de factura generado al cerrar el expediente.\nPagador asignado: ${payer}\nMonto: ${feeStr}\nPropiedad: ${currentTx.property_address}\nFecha de cierre: ${currentTx.closing_date || 'Hoy'}`,
+      user_id: userData.id,
+    })
+  }
+
   revalidatePath('/dashboard')
   revalidatePath('/dashboard/transactions')
   revalidatePath('/dashboard/archive')
   revalidatePath('/dashboard/today')
   revalidatePath(`/dashboard/transactions/${id}`)
+  revalidatePath(`/dashboard/transactions/${id}/communication`)
   return { success: true, status: parsedStatus.data }
 }
 
