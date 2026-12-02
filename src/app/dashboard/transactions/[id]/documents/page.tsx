@@ -13,7 +13,7 @@ export default async function TransactionDocumentsPage({
 
   const { data: transaction } = await supabase
     .from('transactions')
-    .select('id, property_address')
+    .select('id, property_address, drive_folder_url')
     .eq('id', resolvedParams.id)
     .single()
 
@@ -28,6 +28,7 @@ export default async function TransactionDocumentsPage({
       transactionId={transaction.id}
       initialDocuments={documents || []}
       propertyAddress={transaction.property_address}
+      initialDriveFolderUrl={transaction.drive_folder_url}
     />
   )
 }

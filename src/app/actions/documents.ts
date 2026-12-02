@@ -118,3 +118,38 @@ export async function deleteDocument(documentId: string, transactionId: string) 
   revalidatePath(`/dashboard/transactions/${transactionId}/documents`)
   return { success: true }
 }
+
+export async function updateTransactionDriveFolder(transactionId: string, driveFolderUrl: string) {
+  const supabase = await createClient()
+
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Unauthorized' }
+
+  const { data: profile } = await supabase
+    .from('users')
+    .select('org_id')
+    .eq('auth_id', user.id)
+    .single()
+
+  if (!profile?.org_id) return { error: 'User profile not found' }
+
+  const cleanedUrl = driveFolderUrl.trim() || null
+
+  const { error } = await supabase
+    .from('transactions')
+    .update({
+      drive_folder_url: cleanedUrl,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', transactionId)
+    .eq('org_id', profile.org_id)
+
+  if (error) {
+    console.error('Error updating drive folder url:', error)
+    return { error: error.message }
+  }
+
+  revalidatePath(`/dashboard/transactions/${transactionId}/documents`)
+  revalidatePath(`/dashboard/transactions/${transactionId}`)
+  return { success: true, driveFolderUrl: cleanedUrl }
+}

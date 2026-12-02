@@ -396,10 +396,21 @@ export function TransactionForm({ initialData }: TransactionFormProps) {
         </div>
       </Accordion>
       
-      <Accordion title="Notes" defaultOpen={false}>
-        <div>
-          <label className="block text-sm font-medium text-brand-black mb-1">Additional Notes</label>
-          <textarea {...register('notes')} rows={4} className="w-full rounded-md border border-gray-300 p-2 focus:ring-brand-gold focus:border-brand-gold min-h-[44px]" />
+      <Accordion title="Notes & Google Drive" defaultOpen={false}>
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-brand-black mb-1">Google Drive Folder URL</label>
+            <input
+              type="url"
+              placeholder="https://drive.google.com/drive/folders/..."
+              {...register('drive_folder_url')}
+              className="w-full rounded-md border border-gray-300 p-2 focus:ring-brand-gold focus:border-brand-gold min-h-[44px]"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-brand-black mb-1">Additional Notes</label>
+            <textarea {...register('notes')} rows={4} className="w-full rounded-md border border-gray-300 p-2 focus:ring-brand-gold focus:border-brand-gold min-h-[44px]" />
+          </div>
         </div>
       </Accordion>
 

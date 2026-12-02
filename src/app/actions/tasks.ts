@@ -240,3 +240,74 @@ export async function updateTaskStatus(id: string, transactionId: string, status
   return { success: true }
 }
 
+export async function applyTemplateToTransaction(transactionId: string, templateId: string) {
+  const supabase = await createClient()
+
+  const { data: userResp } = await supabase.auth.getUser()
+  if (!userResp?.user) return { error: 'Unauthorized' }
+
+  const { data: tx, error: txError } = await supabase
+    .from('transactions')
+    .select('id, org_id')
+    .eq('id', transactionId)
+    .single()
+
+  if (txError || !tx) {
+    return { error: txError?.message || 'Transaction not found' }
+  }
+
+  const { data: templateItems, error: itemsError } = await supabase
+    .from('task_template_items')
+    .select('title, description, sort_order')
+    .eq('template_id', templateId)
+    .order('sort_order', { ascending: true })
+
+  if (itemsError) {
+    return { error: itemsError.message }
+  }
+
+  if (!templateItems || templateItems.length === 0) {
+    return { error: 'La plantilla seleccionada no tiene tareas.' }
+  }
+
+  const { data: existingTasks, error: existingError } = await supabase
+    .from('tasks')
+    .select('title')
+    .eq('transaction_id', transactionId)
+
+  if (existingError) {
+    return { error: existingError.message }
+  }
+
+  const existingTitles = new Set(
+    (existingTasks || []).map((t) => t.title.trim().toLowerCase())
+  )
+
+  const tasksToInsert = templateItems
+    .filter((item) => item.title && !existingTitles.has(item.title.trim().toLowerCase()))
+    .map((item) => ({
+      transaction_id: transactionId,
+      org_id: tx.org_id,
+      title: item.title,
+      description: item.description ?? null,
+      status: 'PENDING',
+    }))
+
+  if (tasksToInsert.length === 0) {
+    return { success: true, addedCount: 0 }
+  }
+
+  const { error: insertError } = await supabase
+    .from('tasks')
+    .insert(tasksToInsert)
+
+  if (insertError) {
+    return { error: insertError.message }
+  }
+
+  revalidatePath(`/dashboard/transactions/${transactionId}/tasks`)
+  revalidatePath('/dashboard')
+  revalidatePath('/dashboard/today')
+  return { success: true, addedCount: tasksToInsert.length }
+}
+

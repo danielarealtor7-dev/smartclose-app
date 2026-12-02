@@ -69,6 +69,7 @@ export const TransactionSchema = z.object({
   
   // Misc
   notes: z.string().optional().nullable(),
+  drive_folder_url: z.string().optional().nullable(),
   is_archived: z.boolean().default(false),
   import_batch_id: optionalUuid,
   import_row_number: z.number().int().nullable().optional(),

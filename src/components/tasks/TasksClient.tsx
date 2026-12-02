@@ -1,9 +1,9 @@
 'use client'
 
 import { useState } from 'react'
-import { Clock, AlertTriangle, FileText, Check, Pencil, Trash2, CheckCircle2, Circle } from 'lucide-react'
+import { Clock, AlertTriangle, FileText, Check, Pencil, Trash2, CheckCircle2, Circle, Layers } from 'lucide-react'
 import { TaskForm } from '@/components/tasks/TaskForm'
-import { deleteTask, updateTaskStatus } from '@/app/actions/tasks'
+import { applyTemplateToTransaction, deleteTask, updateTaskStatus } from '@/app/actions/tasks'
 import { Task } from '@/types'
 import { useRouter } from 'next/navigation'
 
@@ -11,13 +11,53 @@ interface TaskItem extends Task {
   completed_by_user?: { name?: string | null } | null
 }
 
-export function TasksClient({ transactionId, initialTasks }: { transactionId: string, initialTasks: TaskItem[] }) {
+interface AvailableTemplate {
+  id: string
+  name: string
+  itemCount: number
+}
+
+export function TasksClient({
+  transactionId,
+  initialTasks,
+  availableTemplates = [],
+}: {
+  transactionId: string
+  initialTasks: TaskItem[]
+  availableTemplates?: AvailableTemplate[]
+}) {
   const router = useRouter()
   const [showForm, setShowForm] = useState(false)
+  const [showTemplatePicker, setShowTemplatePicker] = useState(false)
+  const [selectedTemplateId, setSelectedTemplateId] = useState('')
+  const [isApplyingTemplate, setIsApplyingTemplate] = useState(false)
+  const [templateMessage, setTemplateMessage] = useState<string | null>(null)
   const [editingTask, setEditingTask] = useState<TaskItem | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [updatingId, setUpdatingId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+
+  const handleApplyTemplate = async () => {
+    if (!selectedTemplateId) return
+    setActionError(null)
+    setTemplateMessage(null)
+    setIsApplyingTemplate(true)
+    const res = await applyTemplateToTransaction(transactionId, selectedTemplateId)
+    setIsApplyingTemplate(false)
+    if (res.error) {
+      setActionError(res.error)
+      return
+    }
+    const count = res.addedCount ?? 0
+    setTemplateMessage(
+      count === 0
+        ? 'Todas las tareas de esta plantilla ya estaban en el expediente.'
+        : `Se agregaron ${count} tarea(s) desde la plantilla.`
+    )
+    setShowTemplatePicker(false)
+    setSelectedTemplateId('')
+    router.refresh()
+  }
 
   // Group tasks by category or status
   const pendingTasks = initialTasks?.filter(t => t.status === 'PENDING' || t.status === 'IN_PROGRESS' || t.status === 'WAITING') || []
@@ -155,21 +195,83 @@ export function TasksClient({ transactionId, initialTasks }: { transactionId: st
 
   return (
     <div className="max-w-5xl space-y-6">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-wrap justify-between items-center gap-3">
         <div>
           <h2 className="text-xl font-bold text-brand-black">Transaction Tasks</h2>
           <p className="text-sm text-text-muted mt-0.5">Manage checklists, deadlines, and pending items.</p>
         </div>
-        <button 
-          onClick={() => {
-            setEditingTask(null)
-            setShowForm(true)
-          }}
-          className="px-4 py-2 bg-brand-gold text-brand-black font-semibold rounded-lg hover:bg-brand-gold-hover transition-colors text-sm shadow-sm"
-        >
-          Add Task
-        </button>
+        <div className="flex items-center gap-2">
+          {availableTemplates.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setTemplateMessage(null)
+                setActionError(null)
+                setShowTemplatePicker((prev) => !prev)
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-gray-300 text-brand-black font-semibold rounded-lg hover:bg-gray-50 transition-colors text-sm shadow-sm"
+            >
+              <Layers className="w-4 h-4 text-brand-gold" />
+              + Aplicar Plantilla
+            </button>
+          )}
+          <button 
+            onClick={() => {
+              setEditingTask(null)
+              setShowForm(true)
+            }}
+            className="px-4 py-2 bg-brand-gold text-brand-black font-semibold rounded-lg hover:bg-brand-gold-hover transition-colors text-sm shadow-sm"
+          >
+            Add Task
+          </button>
+        </div>
       </div>
+
+      {templateMessage && (
+        <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg text-sm">
+          {templateMessage}
+        </div>
+      )}
+
+      {showTemplatePicker && (
+        <div className="p-4 bg-white border border-gray-200 rounded-xl shadow-sm space-y-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-sm font-semibold text-brand-black">Aplicar Plantilla de Tareas</h3>
+              <p className="text-xs text-text-muted">Las tareas ya existentes en este expediente no se duplicarán.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowTemplatePicker(false)}
+              className="text-xs text-gray-500 hover:text-gray-700"
+            >
+              Cerrar
+            </button>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <select
+              value={selectedTemplateId}
+              onChange={(e) => setSelectedTemplateId(e.target.value)}
+              className="flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:ring-brand-gold focus:border-brand-gold"
+            >
+              <option value="">Selecciona una plantilla...</option>
+              {availableTemplates.map((tpl) => (
+                <option key={tpl.id} value={tpl.id}>
+                  {tpl.name} ({tpl.itemCount} tareas)
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={handleApplyTemplate}
+              disabled={!selectedTemplateId || isApplyingTemplate}
+              className="px-4 py-2 bg-brand-gold text-brand-black font-semibold rounded-lg hover:bg-brand-gold-hover transition-colors text-sm disabled:opacity-50"
+            >
+              {isApplyingTemplate ? 'Aplicando...' : 'Aplicar'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {actionError && (
         <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg flex items-center justify-between">
