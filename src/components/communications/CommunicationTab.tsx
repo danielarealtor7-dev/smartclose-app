@@ -80,6 +80,46 @@ export function CommunicationTab({ transaction, templates, logs }: Communication
     router.refresh()
   }
 
+  const handleGenerateStageDraft = async (stage: 'UNDER_CONTRACT' | 'INSPECTION' | 'APPRAISAL' | 'CTC' | 'CLOSING_DAY') => {
+    const addr = transaction.property_address || 'la propiedad'
+    const buyer = transaction.buyer_names || 'Cliente'
+    const closing = transaction.closing_date || 'TBD'
+    const insp = transaction.inspection_deadline || 'TBD'
+
+    const stageMap = {
+      UNDER_CONTRACT: {
+        subject: `[Under Contract] Bienvenida y Fechas Clave - ${addr}`,
+        summary: `Borrador de presentación a todas las partes:\nPropiedad: ${addr}\nComprador: ${buyer}\nEffective Date: ${transaction.effective_date || 'TBD'}\nClosing Date: ${closing}`,
+      },
+      INSPECTION: {
+        subject: `Recordatorio Período de Inspección - ${addr}`,
+        summary: `Borrador de recordatorio: El período de inspección vence el ${insp}. Por favor confirmar reparaciones o créditos antes de las 5:00 PM.`,
+      },
+      APPRAISAL: {
+        subject: `Seguimiento de Appraisal & Préstamo - ${addr}`,
+        summary: `Borrador para Lender (${additionalData.lender_name || 'Loan Officer'}): Confirmar estado de orden/recepción de appraisal para cierre el ${closing}.`,
+      },
+      CTC: {
+        subject: `Clear to Close (CTC) - ${addr}`,
+        summary: `Borrador de aviso Clear to Close para todas las partes. Preparando Closing Disclosure (CD) y coordinación con Title (${additionalData.title_company || 'Title Co'}).`,
+      },
+      CLOSING_DAY: {
+        subject: `Logística del Día de Cierre - ${addr} (${closing})`,
+        summary: `Borrador de logística de cierre para ${buyer}: Confirmar hora, dirección de la compañía de título, identificación vigente y verificación telefónica de wire instructions.`,
+      },
+    }
+
+    const chosen = stageMap[stage]
+    await createCommunicationLog({
+      transaction_id: transaction.id,
+      type: 'Email Draft',
+      method: 'Email',
+      subject: chosen.subject,
+      summary: chosen.summary,
+    })
+    router.refresh()
+  }
+
   const getLogIcon = (type: string) => {
     switch (type) {
       case 'Email Draft':
@@ -153,15 +193,36 @@ export function CommunicationTab({ transaction, templates, logs }: Communication
             />
           ) : (
             <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-              <div className="px-5 py-4 border-b border-gray-200 bg-gray-50 flex items-center justify-between">
+              <div className="px-5 py-4 border-b border-gray-200 bg-gray-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <h3 className="font-semibold text-brand-black">Activity History</h3>
-                <button
-                  type="button"
-                  onClick={() => setIsLogModalOpen(true)}
-                  className="flex items-center gap-1 text-sm text-brand-gold font-medium hover:underline"
-                >
-                  <Plus className="w-4 h-4" /> Log Activity
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Generar borrador por etapa"
+                    defaultValue=""
+                    onChange={(e) => {
+                      const v = e.target.value as 'UNDER_CONTRACT' | 'INSPECTION' | 'APPRAISAL' | 'CTC' | 'CLOSING_DAY' | ''
+                      if (v) {
+                        handleGenerateStageDraft(v)
+                        e.target.value = ''
+                      }
+                    }}
+                    className="text-xs font-medium border border-gray-300 rounded-md px-2.5 py-1.5 bg-white text-brand-black focus:ring-brand-gold"
+                  >
+                    <option value="">+ Borrador por Etapa...</option>
+                    <option value="UNDER_CONTRACT">1. Under Contract (Bienvenida)</option>
+                    <option value="INSPECTION">2. Recordatorio Inspección</option>
+                    <option value="APPRAISAL">3. Aviso de Appraisal</option>
+                    <option value="CTC">4. Clear to Close (CTC)</option>
+                    <option value="CLOSING_DAY">5. Logística Día de Cierre</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => setIsLogModalOpen(true)}
+                    className="flex items-center gap-1 text-sm text-brand-gold font-medium hover:underline"
+                  >
+                    <Plus className="w-4 h-4" /> Log Activity
+                  </button>
+                </div>
               </div>
               
               <div className="p-0">

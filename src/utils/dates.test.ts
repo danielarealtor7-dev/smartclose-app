@@ -1,5 +1,12 @@
 import { describe, it, expect, vi } from 'vitest'
-import { getCurrentDateInNY, isOverdue, addCalendarDays, addBusinessDays, categorizeUrgency } from './dates'
+import {
+  getCurrentDateInNY,
+  isOverdue,
+  addCalendarDays,
+  addBusinessDays,
+  categorizeUrgency,
+  calculateFRBARDeadline,
+} from './dates'
 
 describe('Date Utilities', () => {
   it('adds calendar days correctly', () => {
@@ -50,5 +57,19 @@ describe('Date Utilities', () => {
     expect(categorizeUrgency('2026-09-19')).toBe('FUTURE')      // diff = 8
 
     vi.useRealTimers()
+  })
+
+  it('applies Florida FR/BAR Standard F rule for weekends and US federal holidays', () => {
+    // 2026-10-02 + 10 calendar days = 2026-10-12 (Monday, Columbus Day!)
+    // FR/BAR extends to next business day: 2026-10-13
+    const columbus = calculateFRBARDeadline('2026-10-02', 10)
+    expect(columbus.date).toBe('2026-10-13')
+    expect(columbus.adjusted).toBe(true)
+    expect(columbus.adjustmentReason).toContain('Columbus Day')
+
+    // 2026-09-09 + 3 calendar days = 2026-09-12 (Saturday) -> extends to Monday 2026-09-14
+    const weekend = calculateFRBARDeadline('2026-09-09', 3)
+    expect(weekend.date).toBe('2026-09-14')
+    expect(weekend.adjusted).toBe(true)
   })
 })

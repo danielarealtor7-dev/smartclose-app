@@ -2,8 +2,8 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { CheckCircle2, Clock, AlertTriangle, ArrowRight, Loader2 } from 'lucide-react'
-import { categorizeUrgency, type UrgencyCategory } from '@/utils/dates'
+import { CheckCircle2, Clock, AlertTriangle, ArrowRight, Loader2, Copy, Check, Mail, BellRing } from 'lucide-react'
+import { categorizeUrgency, getCurrentDateInNY, addCalendarDays, type UrgencyCategory } from '@/utils/dates'
 
 import { getTodayDashboardItems, type DashboardItem } from '@/app/actions/dashboard'
 import { updateTaskStatus } from '@/app/actions/tasks'
@@ -21,6 +21,7 @@ const CATEGORY_TITLES: Record<UrgencyCategory, string> = {
 export default function TodayDashboard() {
   const [items, setItems] = useState<DashboardItem[]>([])
   const [isLoading, setIsLoading] = useState(true)
+  const [copiedDigest, setCopiedDigest] = useState(false)
 
   useEffect(() => {
     async function loadData() {
@@ -133,14 +134,87 @@ export default function TodayDashboard() {
 
   const sections: UrgencyCategory[] = ['OVERDUE', 'DUE_TODAY', 'NEXT_3_DAYS', 'NEXT_7_DAYS']
 
+  const todayNY = getCurrentDateInNY()
+  const in48hNY = addCalendarDays(todayNY, 2)
+  const overdueList = grouped.OVERDUE
+  const dueTodayList = grouped.DUE_TODAY
+  const next48hList = pendingItems.filter((i) => i.dueDate > todayNY && i.dueDate <= in48hNY)
+
+  const buildDailyDigestText = () => {
+    const lines = [
+      `☀️ *RESUMEN DIARIO 7:00 AM — SmartClose TC*`,
+      `Fecha: ${new Date().toLocaleDateString('es-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' })}`,
+      '',
+      `🔴 *VENCIDO (${overdueList.length}):*`,
+      ...(overdueList.length > 0
+        ? overdueList.map((i) => `• ${i.address} — ${i.title} (${i.dueDate})`)
+        : ['• Nada vencido']),
+      '',
+      `🟡 *VENCE HOY (${dueTodayList.length}):*`,
+      ...(dueTodayList.length > 0
+        ? dueTodayList.map((i) => `• ${i.address} — ${i.title}`)
+        : ['• Sin vencimientos hoy']),
+      '',
+      `🟠 *PRÓXIMAS 48 HORAS (${next48hList.length}):*`,
+      ...(next48hList.length > 0
+        ? next48hList.map((i) => `• ${i.address} — ${i.title} (${i.dueDate})`)
+        : ['• Sin vencimientos en las próximas 48h']),
+    ]
+    return lines.join('\n')
+  }
+
+  const handleCopyDigest = async () => {
+    await navigator.clipboard.writeText(buildDailyDigestText())
+    setCopiedDigest(true)
+    setTimeout(() => setCopiedDigest(false), 3000)
+  }
+
+  const digestMailto = `mailto:?subject=${encodeURIComponent(`Resumen Diario TC (${todayNY}) — ${overdueList.length} vencidos, ${dueTodayList.length} hoy`)}&body=${encodeURIComponent(buildDailyDigestText().replace(/\*/g, ''))}`
+
   return (
-    <div className="max-w-6xl mx-auto space-y-8 pb-12">
-      <div className="flex items-center justify-between">
+    <div className="max-w-6xl mx-auto space-y-6 pb-12">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-brand-black">Today</h1>
           <p className="text-text-muted mt-1">Here is your priority list for {new Date().toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' })}.</p>
         </div>
         {isLoading && <Loader2 className="w-6 h-6 text-brand-gold animate-spin" />}
+      </div>
+
+      {/* 7:00 AM Daily Digest Card */}
+      <div className="bg-white border border-gray-200 rounded-xl p-4 sm:p-5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <div className="p-2.5 rounded-lg bg-amber-50 text-brand-gold shrink-0">
+            <BellRing className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-sm font-bold text-brand-black">
+              Resumen Diario 7:00 a.m. (Semáforo de Riesgo ≤ 48h)
+            </h2>
+            <p className="text-xs text-gray-600 mt-0.5">
+              <strong className="text-red-600">{overdueList.length} vencidos</strong> ·{' '}
+              <strong className="text-amber-700">{dueTodayList.length} vencen hoy</strong> ·{' '}
+              <strong className="text-orange-600">{next48hList.length} en próximas 48 horas</strong>
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleCopyDigest}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg hover:bg-emerald-100 transition-colors"
+          >
+            {copiedDigest ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+            {copiedDigest ? 'Copiado para WhatsApp' : 'Copiar Resumen WhatsApp'}
+          </button>
+          <a
+            href={digestMailto}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-gray-100 text-brand-black border border-gray-200 rounded-lg hover:bg-gray-200 transition-colors"
+          >
+            <Mail className="w-3.5 h-3.5" />
+            Abrir en Email
+          </a>
+        </div>
       </div>
 
       <div className="space-y-6">
