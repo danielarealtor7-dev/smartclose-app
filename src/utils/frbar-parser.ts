@@ -21,6 +21,9 @@ export interface ExtractedTaskSuggestion {
 
 export interface FRBARContractExtraction {
   propertyAddress?: string
+  city?: string
+  state?: string
+  zipCode?: string
   buyerNames?: string
   sellerNames?: string
   price?: number
@@ -271,67 +274,162 @@ export function buildFRBARSchedule(params: {
   return { dates, tasks }
 }
 
+const LEGAL_NOISE_REGEX =
+  /\b(documentary|stamp|taxes|recording|surtax|shall\s+pay|to\s+be\s+paid|fees|attorney|broker|escrow\s+agent|check\s+one|if\s+left\s+blank|other|n\/a|none|page\s+\d+)\b/i
+
+function cleanPartyCandidate(raw?: string | null): string | undefined {
+  if (!raw) return undefined
+  const cleaned = raw
+    .replace(/^\d{1,3}\s*[•·*]?\s*/, '')
+    .replace(/\(?"(?:Seller|Buyer)"?\)?/gi, '')
+    .replace(/^[:\-\s*]+|[:\-\s*]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!cleaned || cleaned.length < 2) return undefined
+  if (LEGAL_NOISE_REGEX.test(cleaned)) return undefined
+  if (/^\d+$/.test(cleaned)) return undefined
+  return cleaned
+}
+
+function splitCityStateZip(raw?: string | null): {
+  address?: string
+  city?: string
+  state?: string
+  zipCode?: string
+} {
+  if (!raw) return {}
+  const cleaned = raw.replace(/\s+/g, ' ').trim()
+  // Pattern: "714 West 116th Avenue, Tampa, FL 33612" or "714 W 116th Ave, Tampa FL 33612"
+  const m = cleaned.match(/^(.+?),\s*([A-Za-z\s.-]+?)[,\s]+([A-Z]{2})\s+(\d{5}(?:-\d{4})?)$/)
+  if (m) {
+    return {
+      address: m[1].trim(),
+      city: m[2].trim(),
+      state: m[3].trim(),
+      zipCode: m[4].slice(0, 5),
+    }
+  }
+  return { address: cleaned }
+}
+
 /**
  * Parses raw text extracted from a Florida FR/BAR Residential Contract PDF.
  */
 export function parseFRBARContractText(rawText: string): FRBARContractExtraction {
-  const text = rawText.replace(/\r/g, '\n')
+  // Remove leading FR/BAR line numbers (e.g. "146 • ") at the start of lines
+  const normalizedLines = rawText
+    .replace(/\r/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/^\s*\d{1,3}\s*[•·*]?\s*/, '').trim())
+    .filter(Boolean)
 
-  const effectiveMatch = text.match(
-    /(?:Effective\s*Date|Date\s*of\s*Contract|Fecha\s*Efectiva)[^:\n]{0,40}[:\s]+([A-Za-z]+\s+\d{1,2},?\s+20\d{2}|\d{1,2}[/-]\d{1,2}[/-]20\d{2}|20\d{2}-\d{1,2}-\d{1,2})/i
-  )
-  const closingMatch = text.match(
-    /(?:Closing\s*Date|Date\s*of\s*Closing|Fecha\s*de\s*Cierre)[^:\n]{0,40}[:\s]+([A-Za-z]+\s+\d{1,2},?\s+20\d{2}|\d{1,2}[/-]\d{1,2}[/-]20\d{2}|20\d{2}-\d{1,2}-\d{1,2})/i
-  )
+  const text = normalizedLines.join('\n')
+  const flatText = normalizedLines.join(' ')
 
-  const buyerMatch = text.match(/(?:Buyer\(s\)|Buyer)\s*[:\-]\s*([^\n]{2,80})/i)
-  const sellerMatch = text.match(/(?:Seller\(s\)|Seller)\s*[:\-]\s*([^\n]{2,80})/i)
-  const addressMatch = text.match(
-    /(?:Property\s*Address|Street\s*Address|Real\s*Property\s*Location)\s*[:\-]\s*([^\n]{5,110})/i
-  )
+  // 1. Parties (FR/BAR Sec. 1 "PARTIES: <Seller> ("Seller") and <Buyer> ("Buyer")")
+  let sellerNames: string | undefined
+  let buyerNames: string | undefined
 
+  const partiesBlock = flatText.match(
+    /PARTIES\s*[:\-]?\s*(.+?)\s*\(\s*["“]?Seller["”]?\s*\)\s*and\s+(.+?)\s*\(\s*["“]?Buyer["”]?\s*\)/i
+  )
+  if (partiesBlock) {
+    sellerNames = cleanPartyCandidate(partiesBlock[1])
+    buyerNames = cleanPartyCandidate(partiesBlock[2])
+  }
+
+  if (!buyerNames) {
+    const buyerMatches = Array.from(text.matchAll(/(?:^|\n)\s*(?:Buyer\(s\)|Buyer)\s*[:\-]\s*([^\n]{2,80})/gi))
+    for (const m of buyerMatches) {
+      const cand = cleanPartyCandidate(m[1])
+      if (cand) {
+        buyerNames = cand
+        break
+      }
+    }
+  }
+
+  if (!sellerNames) {
+    const sellerMatches = Array.from(text.matchAll(/(?:^|\n)\s*(?:Seller\(s\)|Seller)\s*[:\-]\s*([^\n]{2,80})/gi))
+    for (const m of sellerMatches) {
+      const cand = cleanPartyCandidate(m[1])
+      if (cand) {
+        sellerNames = cand
+        break
+      }
+    }
+  }
+
+  // 2. Property Address (FR/BAR Sec. 1(a) Street address, city, zip)
+  const addrCandidates = [
+    text.match(/Street\s+address,\s*city,\s*zip\s*[:\-]\s*([^\n]{5,120})/i)?.[1],
+    flatText.match(/Street\s+address,\s*city,\s*zip\s*[:\-]\s*(.{5,120}?)(?=\s+(?:\(b\)|Located\s+in|Real\s+Property))/i)?.[1],
+    text.match(/(?:Property\s*Address|Street\s*Address|Real\s*Property\s*Location)\s*[:\-]\s*([^\n]{5,120})/i)?.[1],
+  ].filter(Boolean) as string[]
+
+  const rawAddress = addrCandidates.find((a) => !/located\s+in/i.test(a))
+  const parsedAddr = splitCityStateZip(rawAddress)
+
+  // 3. Dates (Effective Date & Closing Date)
+  const dateTokenRegex = /([A-Za-z]+\s+\d{1,2},?\s+20\d{2}|\d{1,2}[/-]\d{1,2}[/-]20\d{2}|20\d{2}-\d{1,2}-\d{1,2})/
+  const effectiveMatch =
+    text.match(new RegExp(`(?:Effective\\s*Date|Date\\s*of\\s*Contract|Fecha\\s*Efectiva)[^:\\n]{0,40}[:\\s]+${dateTokenRegex.source}`, 'i')) ||
+    flatText.match(new RegExp(`Effective\\s*Date\\s*(?:is|:)?\\s*${dateTokenRegex.source}`, 'i'))
+
+  const closingMatch =
+    text.match(new RegExp(`(?:Closing\\s*Date|Date\\s*of\\s*Closing|Fecha\\s*de\\s*Cierre)[^:\\n]{0,40}[:\\s]+${dateTokenRegex.source}`, 'i')) ||
+    flatText.match(new RegExp(`Closing\\s*shall\\s*occur\\s*on\\s*(?:or\\s*before\\s*)?${dateTokenRegex.source}`, 'i')) ||
+    flatText.match(new RegExp(`Closing\\s*Date[^.]{0,50}?on\\s*(?:or\\s*before\\s*)?${dateTokenRegex.source}`, 'i'))
+
+  // 4. Financials (Purchase Price & Initial Deposit / EMD)
   const price = extractMoney(text, [
-    /(?:Purchase\s*Price|Sales\s*Price)[^$\n]{0,30}\$\s*([\d,]+(?:\.\d{2})?)/i,
-    /PURCHASE\s*PRICE[^\d\n]{0,20}([\d,]+(?:\.\d{2})?)/i,
+    /(?:Purchase\s*Price|Sales\s*Price)[^$\n]{0,45}\$\s*([\d,]+(?:\.\d{2})?)/i,
+    /PURCHASE\s*PRICE[^\d\n]{0,30}\$?\s*([\d,]+(?:\.\d{2})?)/i,
   ])
 
   const emdAmount = extractMoney(text, [
-    /(?:Initial\s*deposit|Earnest\s*Money|Escrow\s*Deposit)[^$\n]{0,45}\$\s*([\d,]+(?:\.\d{2})?)/i,
+    /(?:Initial\s*deposit|Earnest\s*Money|Escrow\s*Deposit)[^$\n]{0,70}\$\s*([\d,]+(?:\.\d{2})?)/i,
   ])
 
   const escrowDays = extractDays(
-    text,
+    flatText,
     [
-      /(?:Initial\s*deposit|Escrow)[^.\n]{0,80}within\s+(\d{1,2})\s+days/i,
-      /(\d{1,2})\s+days\s+(?:after|from)\s+Effective\s+Date[^.\n]{0,60}(?:deposit|escrow)/i,
+      /(?:Initial\s*deposit|Escrow)[^.]{0,90}within\s+(\d{1,2})\s+days/i,
+      /(\d{1,2})\s+days\s+(?:after|from)\s+Effective\s+Date[^.]{0,60}(?:deposit|escrow)/i,
     ],
     3
   )
 
   const inspectionDays = extractDays(
-    text,
+    flatText,
     [
-      /(?:Inspection\s*Period)[^.\n]{0,80}?(\d{1,2})\s+days/i,
+      /(?:Inspection\s*Period)[^.]{0,90}?(\d{1,2})\s+days/i,
       /within\s+(\d{1,2})\s+days\s+\(if\s+left\s+blank,\s*then\s*15\)/i,
     ],
     15
   )
 
   const loanApprovalDays = extractDays(
-    text,
+    flatText,
     [
-      /(?:Loan\s*Approval\s*Period|Financing)[^.\n]{0,80}?(\d{1,2})\s+days/i,
+      /(?:Loan\s*Approval\s*Period)[^.]{0,90}?(\d{1,2})\s+days/i,
       /within\s+(\d{1,2})\s+days\s+\(if\s+left\s+blank,\s*then\s*30\)/i,
     ],
     30
   )
 
+  // 5. Financing Type (only treat as CASH if Financing section explicitly says cash or not contingent, avoid matching "cashier's check")
   let financingType: FRBARContractExtraction['financingType'] = 'CONVENTIONAL'
-  if (/\bCASH\b/i.test(text) && !/contingent\s+upon\s+financing/i.test(text)) {
+  if (
+    /\[?\s*[xX✓]\s*\]?\s*\(a\)\s*Buyer\s+will\s+pay\s+cash/i.test(flatText) ||
+    /not\s+contingent\s+upon\s+financing/i.test(flatText) ||
+    /\bcash\s+transaction\b/i.test(flatText) ||
+    (/\bcash\b/i.test(flatText) && !/contingent\s+upon\s+Buyer\s+obtaining/i.test(flatText) && !/FHA|VA|Conventional/i.test(flatText))
+  ) {
     financingType = 'CASH'
-  } else if (/\bFHA\b/i.test(text)) {
+  } else if (/\[?\s*[xX✓]\s*\]?\s*FHA\b/i.test(flatText) || /\bFHA\s+financing\b/i.test(flatText)) {
     financingType = 'FHA'
-  } else if (/\bVA\b/i.test(text)) {
+  } else if (/\[?\s*[xX✓]\s*\]?\s*VA\b/i.test(flatText) || /\bVA\s+financing\b/i.test(flatText)) {
     financingType = 'VA'
   }
 
@@ -348,9 +446,12 @@ export function parseFRBARContractText(rawText: string): FRBARContractExtraction
   })
 
   return {
-    propertyAddress: addressMatch?.[1]?.trim(),
-    buyerNames: buyerMatch?.[1]?.trim(),
-    sellerNames: sellerMatch?.[1]?.trim(),
+    propertyAddress: parsedAddr.address,
+    city: parsedAddr.city,
+    state: parsedAddr.state,
+    zipCode: parsedAddr.zipCode,
+    buyerNames,
+    sellerNames,
     price,
     emdAmount,
     financingType,

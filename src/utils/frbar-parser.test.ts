@@ -20,7 +20,10 @@ describe('Florida FR/BAR Contract Parser & Schedule Builder', () => {
 
     expect(result.buyerNames).toBe('Carlos Andres Perez')
     expect(result.sellerNames).toBe('Maria Elena Gomez')
-    expect(result.propertyAddress).toBe('714 West 116th Avenue, Tampa, FL 33612')
+    expect(result.propertyAddress).toBe('714 West 116th Avenue')
+    expect(result.city).toBe('Tampa')
+    expect(result.state).toBe('FL')
+    expect(result.zipCode).toBe('33612')
     expect(result.price).toBe(425000)
     expect(result.emdAmount).toBe(10000)
     expect(result.financingType).toBe('FHA')
@@ -49,5 +52,35 @@ describe('Florida FR/BAR Contract Parser & Schedule Builder', () => {
     expect(cash.dates.find((d) => d.key === 'EMD')).toBeDefined()
     expect(cash.dates.find((d) => d.key === 'INSPECTION')).toBeDefined()
     expect(cash.dates.find((d) => d.key === 'CLOSING')).toBeDefined()
+  })
+
+  test('ignores FR/BAR Section 9 legal cost lines (136/146) and parses official PARTIES and address', () => {
+    const officialText = `
+      1 PARTIES: Roberto Carlos Silva ("Seller")
+      2 and Ana Maria Lopez ("Buyer"),
+      7 1. DESCRIPTION OF PROPERTY:
+      8 (a) Street address, city, zip: 714 West 116th Avenue, Tampa, FL 33612
+      25 2. PURCHASE PRICE (U.S. currency): $ 395,000.00
+      26 (a) Initial deposit to be held in escrow: $ 5,000.00
+      50 4. CLOSING; OCCUPANCY: Closing shall occur on December 18, 2026
+      135 (a) COSTS TO BE PAID BY SELLER:
+      136 • Documentary stamp taxes and surtax on deed, if any
+      145 (b) COSTS TO BE PAID BY BUYER:
+      146 • Taxes and recording fees on notes and mortgages
+      Seller: 136 • Documentary stamp taxes and surtax on deed
+      Buyer: 146 • Taxes and recording fees on notes and mortgages
+    `
+
+    const parsed = parseFRBARContractText(officialText)
+    expect(parsed.sellerNames).toBe('Roberto Carlos Silva')
+    expect(parsed.buyerNames).toBe('Ana Maria Lopez')
+    expect(parsed.propertyAddress).toBe('714 West 116th Avenue')
+    expect(parsed.city).toBe('Tampa')
+    expect(parsed.state).toBe('FL')
+    expect(parsed.zipCode).toBe('33612')
+    expect(parsed.price).toBe(395000)
+    expect(parsed.emdAmount).toBe(5000)
+    expect(parsed.closingDate).toBe('2026-12-18')
+    expect(parsed.financingType).toBe('CONVENTIONAL')
   })
 })

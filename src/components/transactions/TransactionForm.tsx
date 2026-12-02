@@ -12,6 +12,7 @@ import Link from 'next/link'
 import { TasksDiffModal } from './TasksDiffModal'
 import { diffTransactionTasks, applyTransactionTasksDiff, generateTransactionTasks } from '@/app/actions/tasks'
 import { analyzeContractText } from '@/app/actions/contracts'
+import { extractPdfLinesText } from '@/utils/pdf-extract'
 import { ChevronDown, ChevronUp, AlertTriangle, Sparkles, UploadCloud, Loader2 } from 'lucide-react'
 import { ContactSelector } from './ContactSelector'
 
@@ -160,17 +161,7 @@ export function TransactionForm({ initialData }: TransactionFormProps) {
     setPdfMessage(null)
     setError(null)
     try {
-      const pdfjs = await import('pdfjs-dist')
-      pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`
-      const buffer = await file.arrayBuffer()
-      const doc = await pdfjs.getDocument({ data: buffer }).promise
-      const pages: string[] = []
-      for (let i = 1; i <= Math.min(doc.numPages, 25); i++) {
-        const page = await doc.getPage(i)
-        const content = await page.getTextContent()
-        pages.push(content.items.map((it: any) => (typeof it.str === 'string' ? it.str : '')).join(' '))
-      }
-      const text = pages.join('\n')
+      const text = await extractPdfLinesText(file)
       if (!text.trim()) {
         setError('El PDF parece ser una imagen escaneada sin texto seleccionable.')
         setIsParsingPdf(false)
@@ -184,6 +175,9 @@ export function TransactionForm({ initialData }: TransactionFormProps) {
       }
       const d = res.data
       if (d.propertyAddress) setValue('property_address', d.propertyAddress)
+      if (d.city) setValue('city', d.city)
+      if (d.state) setValue('state', d.state)
+      if (d.zipCode) setValue('zip_code', d.zipCode)
       if (d.buyerNames) setValue('buyer_names', d.buyerNames)
       if (d.sellerNames) setValue('seller_names', d.sellerNames)
       if (d.price) setValue('price', d.price)

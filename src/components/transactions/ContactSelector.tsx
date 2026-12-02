@@ -95,14 +95,14 @@ export function ContactSelector({ label, roleType, value, onChange, error }: Con
   }
 
   return (
-    <div className="w-full">
+    <div className="w-full min-w-0">
       <label className="block text-sm font-medium text-brand-black mb-1">{label}</label>
       
       {!isCreating ? (
-        <div className="space-y-1.5">
-          <div className="flex space-x-2">
+        <div className="space-y-1.5 min-w-0">
+          <div className="flex gap-2 min-w-0">
             <select
-              className="flex-1 rounded-md border border-gray-300 p-2 focus:ring-brand-gold focus:border-brand-gold min-h-[44px]"
+              className="flex-1 min-w-0 w-full rounded-md border border-gray-300 p-2 focus:ring-brand-gold focus:border-brand-gold min-h-[44px] truncate"
               value={value || ''}
               onChange={(e) => {
                 setIsEditingSelected(false)
@@ -120,7 +120,7 @@ export function ContactSelector({ label, roleType, value, onChange, error }: Con
             <button
               type="button"
               onClick={() => setIsCreating(true)}
-              className="px-3 py-2 border border-gray-300 rounded-md bg-gray-50 hover:bg-gray-100 flex items-center justify-center min-h-[44px]"
+              className="shrink-0 px-3 py-2 border border-gray-300 rounded-md bg-gray-50 hover:bg-gray-100 flex items-center justify-center min-h-[44px]"
               title="Create new contact"
             >
               <Plus className="w-5 h-5 text-gray-600" />

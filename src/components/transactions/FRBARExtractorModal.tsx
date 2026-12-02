@@ -22,6 +22,7 @@ import type {
   ExtractedDateSuggestion,
   ExtractedTaskSuggestion,
 } from '@/utils/frbar-parser'
+import { extractPdfLinesText } from '@/utils/pdf-extract'
 
 interface FRBARExtractorModalProps {
   isOpen: boolean
@@ -35,25 +36,7 @@ interface FRBARExtractorModalProps {
 }
 
 async function extractTextFromPDF(file: File): Promise<string> {
-  const pdfjs = await import('pdfjs-dist')
-  pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`
-
-  const buffer = await file.arrayBuffer()
-  const doc = await pdfjs.getDocument({ data: buffer }).promise
-  const pages: string[] = []
-
-  const maxPages = Math.min(doc.numPages, 25)
-  for (let i = 1; i <= maxPages; i++) {
-    const page = await doc.getPage(i)
-    const content = await page.getTextContent()
-    const strings = content.items
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .map((item: any) => (typeof item.str === 'string' ? item.str : ''))
-      .join(' ')
-    pages.push(strings)
-  }
-
-  return pages.join('\n')
+  return extractPdfLinesText(file)
 }
 
 export function FRBARExtractorModal({
