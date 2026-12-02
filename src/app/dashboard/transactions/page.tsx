@@ -1,8 +1,9 @@
 import { createClient } from '@/utils/supabase/server'
 import Link from 'next/link'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { Search, FolderClosed, Plus, Upload } from 'lucide-react'
+import { Search, FolderClosed, Plus, Upload, AlertTriangle } from 'lucide-react'
 import { TransactionRowActions } from '@/components/transactions/TransactionRowActions'
+import { checkTransactionCompleteness } from '@/utils/address'
 
 export default async function TransactionsPage({
   searchParams,
@@ -18,6 +19,10 @@ export default async function TransactionsPage({
   let query = supabase.from('transactions').select('*')
   
   const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+  const in2DaysDate = new Date()
+  in2DaysDate.setDate(in2DaysDate.getDate() + 2)
+  const in2DaysStr = in2DaysDate.toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+
   const in7DaysDate = new Date()
   in7DaysDate.setDate(in7DaysDate.getDate() + 7)
   const in7DaysStr = in7DaysDate.toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
@@ -25,6 +30,10 @@ export default async function TransactionsPage({
   // Basic filtering based on view
   if (view === 'active') {
     query = query.eq('status', 'ACTIVE').eq('is_archived', false)
+  } else if (view === 'incomplete') {
+    query = query
+      .in('status', ['DRAFT', 'ACTIVE', 'PENDING'])
+      .eq('is_archived', false)
   } else if (view === 'closing-soon') {
     query = query
       .in('status', ['ACTIVE', 'PENDING'])
@@ -32,10 +41,11 @@ export default async function TransactionsPage({
       .gte('closing_date', todayStr)
       .lte('closing_date', in7DaysStr)
   } else if (view === 'at-risk') {
+    // At Risk = vencidos o que vencen en 48 horas o menos
     query = query
       .in('status', ['ACTIVE', 'PENDING'])
       .eq('is_archived', false)
-      .lt('closing_date', todayStr)
+      .lte('closing_date', in2DaysStr)
   } else if (view === 'closed') {
     query = query.eq('status', 'CLOSED').eq('is_archived', false)
   } else if (view === 'cancelled') {
@@ -56,12 +66,19 @@ export default async function TransactionsPage({
 
   const { data: transactions } = await query
 
-  const displayData = transactions || []
+  const rawData = transactions || []
+  const displayData =
+    view === 'incomplete'
+      ? rawData.filter(
+          (tx) => tx.status === 'DRAFT' || !checkTransactionCompleteness(tx).isComplete
+        )
+      : rawData
 
   const views = [
     { id: 'active', label: 'Active' },
+    { id: 'incomplete', label: 'Borradores / Incompletos' },
     { id: 'closing-soon', label: 'Closing Soon' },
-    { id: 'at-risk', label: 'At Risk' },
+    { id: 'at-risk', label: 'At Risk (≤48h)' },
     { id: 'closed', label: 'Closed' },
     { id: 'cancelled', label: 'Cancelled' },
     { id: 'archived', label: 'Archived' },
@@ -155,31 +172,45 @@ export default async function TransactionsPage({
               </thead>
               <tbody className="divide-y divide-gray-200">
                 {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-                {displayData.map((tx: any) => (
+                {displayData.map((tx: any) => {
+                  const completeness = checkTransactionCompleteness(tx)
+                  const isMissingRequired =
+                    tx.status !== 'CLOSED' && tx.status !== 'CANCELLED' && !completeness.isComplete
+                  return (
                   <tr key={String(tx.id)} className="hover:bg-gray-50 transition-colors">
                     <td className="px-6 py-4 font-medium text-brand-black">
-                      <Link href={`/dashboard/transactions/${tx.id}`} className="hover:text-brand-gold hover:underline">
+                      <Link href={`/dashboard/transactions/${tx.id}`} className="hover:text-brand-gold hover:underline block">
                         {tx.property_address}
                       </Link>
+                      {isMissingRequired && (
+                        <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200/80 px-2 py-0.5 rounded">
+                          <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0" />
+                          Falta: {completeness.missingFields.map((f) => f.split(' (')[0]).join(', ')}
+                        </span>
+                      )}
                     </td>
                     <td className="px-6 py-4 text-gray-600">{tx.buyer_names || tx.seller_names || 'N/A'}</td>
-                    <td className="px-6 py-4 text-gray-600">${Number(tx.price || 0).toLocaleString()}</td>
-                    <td className="px-6 py-4 text-gray-600">{tx.closing_date || 'TBD'}</td>
+                    <td className="px-6 py-4 text-gray-600">
+                      {Number(tx.price || 0) > 0 ? `$${Number(tx.price).toLocaleString()}` : <span className="text-amber-600 italic text-xs">Sin precio</span>}
+                    </td>
+                    <td className="px-6 py-4 text-gray-600">{tx.closing_date || <span className="text-amber-600 italic text-xs">TBD</span>}</td>
                     <td className="px-6 py-4">
-                      <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${
+                      <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
+                        tx.status === 'DRAFT' ? 'bg-amber-100 text-amber-800' :
                         tx.status === 'ACTIVE' ? 'bg-green-100 text-green-800' :
                         tx.status === 'PENDING' ? 'bg-yellow-100 text-yellow-800' :
                         tx.status === 'CLOSED' ? 'bg-blue-100 text-blue-800' :
                         'bg-gray-100 text-gray-800'
                       }`}>
-                        {tx.status}
+                        {tx.status === 'DRAFT' ? 'BORRADOR' : tx.status}
                       </span>
                     </td>
                     <td className="px-6 py-4 text-right">
                       <TransactionRowActions id={String(tx.id)} address={tx.property_address || 'Property'} status={String(tx.status || 'ACTIVE')} isArchived={Boolean(tx.is_archived)} />
                     </td>
                   </tr>
-                ))}
+                  )
+                })}
               </tbody>
             </table>
           </div>

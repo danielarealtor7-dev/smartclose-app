@@ -68,6 +68,7 @@ export function TransactionDetailActions({ id, address, status = 'ACTIVE', isArc
   }
 
   const statusColorClass =
+    status === 'DRAFT' ? 'bg-amber-100 text-amber-800 border-amber-200' :
     status === 'ACTIVE' ? 'bg-green-100 text-green-800 border-green-200' :
     status === 'PENDING' ? 'bg-yellow-100 text-yellow-800 border-yellow-200' :
     status === 'CLOSED' ? 'bg-blue-100 text-blue-800 border-blue-200' :
@@ -82,6 +83,7 @@ export function TransactionDetailActions({ id, address, status = 'ACTIVE', isArc
         onChange={(e) => handleStatusChange(e.target.value)}
         className={`px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer focus:outline-none focus:ring-2 focus:ring-brand-gold min-h-[40px] disabled:opacity-50 ${statusColorClass}`}
       >
+        <option value="DRAFT">DRAFT (BORRADOR)</option>
         <option value="ACTIVE">ACTIVE</option>
         <option value="PENDING">PENDING</option>
         <option value="CLOSED">CLOSED</option>

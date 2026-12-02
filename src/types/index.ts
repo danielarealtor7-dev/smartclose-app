@@ -3,7 +3,7 @@ import { z } from 'zod'
 export const TransactionSideSchema = z.enum(['BUYER', 'LISTING', 'DUAL'])
 export const FinancingTypeSchema = z.enum(['FHA', 'VA', 'CONVENTIONAL', 'CASH', 'OTHER'])
 export const PropertyTypeSchema = z.enum(['SINGLE_FAMILY', 'CONDO', 'MANUFACTURED', 'NEW_CONSTRUCTION', 'OTHER'])
-export const TransactionStatusSchema = z.enum(['ACTIVE', 'PENDING', 'CLOSED', 'CANCELLED'])
+export const TransactionStatusSchema = z.enum(['DRAFT', 'ACTIVE', 'PENDING', 'CLOSED', 'CANCELLED'])
 
 const optionalUuid = z
   .string()

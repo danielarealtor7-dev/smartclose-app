@@ -8,9 +8,10 @@ import { TransactionSchema, Transaction } from '@/types'
 import type { z } from 'zod'
 import { createTransaction, updateTransaction } from '@/app/dashboard/transactions/actions'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import { TasksDiffModal } from './TasksDiffModal'
 import { diffTransactionTasks, applyTransactionTasksDiff, generateTransactionTasks } from '@/app/actions/tasks'
-import { ChevronDown, ChevronUp } from 'lucide-react'
+import { ChevronDown, ChevronUp, AlertTriangle } from 'lucide-react'
 import { ContactSelector } from './ContactSelector'
 
 interface TransactionFormProps {
@@ -39,6 +40,8 @@ export function TransactionForm({ initialData }: TransactionFormProps) {
   const router = useRouter()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [duplicateMatchId, setDuplicateMatchId] = useState<string | null>(null)
+  const [lastSubmittedData, setLastSubmittedData] = useState<any>(null)
   const [diffModalOpen, setDiffModalOpen] = useState(false)
   const [taskDiff, setTaskDiff] = useState<any>(null)
   const [pendingData, setPendingData] = useState<any>(null)
@@ -60,16 +63,22 @@ export function TransactionForm({ initialData }: TransactionFormProps) {
     }
   })
 
-  const executeSave = async (data: any, addedTasks?: any[], removedTaskIds?: string[]) => {
+  const executeSave = async (data: any, addedTasks?: any[], removedTaskIds?: string[], forceDuplicate = false) => {
     setIsSubmitting(true)
     setError(null)
+    setDuplicateMatchId(null)
+    setLastSubmittedData(data)
     try {
-      const response = initialData?.id 
-        ? await updateTransaction(initialData.id, data)
-        : await createTransaction(data)
+      const payload = forceDuplicate ? { ...data, ignoreDuplicateWarning: true } : data
+      const response: any = initialData?.id 
+        ? await updateTransaction(initialData.id, payload)
+        : await createTransaction(payload)
         
       if (response.error) {
         setError(response.error)
+        if (response.duplicateWarning && response.matchedTransactionId) {
+          setDuplicateMatchId(response.matchedTransactionId)
+        }
         setIsSubmitting(false)
         return
       }
@@ -144,10 +153,39 @@ export function TransactionForm({ initialData }: TransactionFormProps) {
     <>
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-6 max-w-4xl">
       {error && (
-        <div className="bg-danger/10 border border-danger/20 text-danger p-4 rounded-md">
-          {error}
+        <div className={`border p-4 rounded-lg ${duplicateMatchId ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-danger/10 border-danger/20 text-danger'}`}>
+          <div className="flex items-start gap-3">
+            <AlertTriangle className={`w-5 h-5 shrink-0 mt-0.5 ${duplicateMatchId ? 'text-amber-600' : 'text-danger'}`} />
+            <div className="space-y-2 flex-1">
+              <p className="font-semibold text-sm">{duplicateMatchId ? 'Posible expediente duplicado detectado' : 'Revisa la información'}</p>
+              <p className="text-sm">{error}</p>
+              {duplicateMatchId && (
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <Link
+                    href={`/dashboard/transactions/${duplicateMatchId}`}
+                    className="px-3 py-1.5 bg-amber-900 text-white text-xs font-semibold rounded-md hover:bg-black transition-colors"
+                  >
+                    Abrir expediente existente
+                  </Link>
+                  {lastSubmittedData && (
+                    <button
+                      type="button"
+                      onClick={() => executeSave(lastSubmittedData, undefined, undefined, true)}
+                      className="px-3 py-1.5 bg-white border border-amber-300 text-amber-900 text-xs font-medium rounded-md hover:bg-amber-100 transition-colors"
+                    >
+                      Crear otro expediente de todos modos
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       )}
+
+      <div className="bg-blue-50/70 border border-blue-200/80 text-blue-900 px-4 py-3 rounded-lg text-xs">
+        <strong>Regla de calidad de datos:</strong> Para que un expediente quede <strong>Activo (Active)</strong> y entre en las métricas financieras, requiere <strong>Precio de compra</strong>, <strong>Fecha de cierre</strong> y <strong>Tarifa TC</strong>. Si aún te falta alguno, se guardará de forma segura como <strong>Borrador (Draft)</strong>.
+      </div>
 
       <Accordion title="Property & Basics" defaultOpen={true}>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -173,6 +211,7 @@ export function TransactionForm({ initialData }: TransactionFormProps) {
           <div>
             <label className="block text-sm font-medium text-brand-black mb-1">Transaction Status</label>
             <select {...register('status')} className="w-full rounded-md border border-gray-300 p-2 focus:ring-brand-gold focus:border-brand-gold min-h-[44px]">
+              <option value="DRAFT">Draft (Borrador)</option>
               <option value="ACTIVE">Active</option>
               <option value="PENDING">Pending</option>
               <option value="CLOSED">Closed</option>

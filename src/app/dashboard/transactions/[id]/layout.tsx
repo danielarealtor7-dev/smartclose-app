@@ -1,8 +1,9 @@
 import { createClient } from '@/utils/supabase/server'
 import Link from 'next/link'
-import { Calendar, CheckCircle2, ChevronLeft, MapPin, User } from 'lucide-react'
+import { Calendar, CheckCircle2, ChevronLeft, MapPin, User, AlertTriangle } from 'lucide-react'
 import { TransactionTabs } from '@/components/transactions/TransactionTabs'
 import { TransactionDetailActions } from '@/components/transactions/TransactionDetailActions'
+import { checkTransactionCompleteness } from '@/utils/address'
 
 export default async function TransactionDetailLayout({
   children,
@@ -27,6 +28,9 @@ export default async function TransactionDetailLayout({
   }
 
   const tx = transaction
+  const completeness = checkTransactionCompleteness(tx)
+  const showIncompleteWarning =
+    tx.status !== 'CLOSED' && tx.status !== 'CANCELLED' && !completeness.isComplete
 
 
   const tabs = [
@@ -71,6 +75,26 @@ export default async function TransactionDetailLayout({
             />
           </div>
         </div>
+
+        {showIncompleteWarning && (
+          <div className="mb-4 px-4 py-3 rounded-lg bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 text-xs text-amber-900">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold">
+                  {tx.status === 'DRAFT' ? 'Expediente en Borrador (No incluido en métricas): ' : 'Datos obligatorios incompletos: '}
+                </span>
+                Falta completar <strong>{completeness.missingFields.join(', ')}</strong>.
+              </div>
+            </div>
+            <Link
+              href={`/dashboard/transactions/${tx.id}/edit`}
+              className="shrink-0 inline-flex items-center justify-center px-3 py-1.5 rounded-md bg-amber-800 text-white text-xs font-semibold hover:bg-amber-900 transition-colors"
+            >
+              Completar Datos
+            </Link>
+          </div>
+        )}
 
         {/* Navigation Tabs */}
         <TransactionTabs tabs={tabs} />

@@ -21,10 +21,19 @@ import {
   Users,
   Building2,
   TrendingUp,
+  Copy,
+  Check,
+  Download,
+  ShieldAlert,
 } from 'lucide-react'
 import { updateTransactionStatus } from '@/app/dashboard/transactions/actions'
 import { updateTaskStatus } from '@/app/actions/tasks'
 import { completeTransactionDate } from '@/app/actions/dates'
+import {
+  checkTransactionCompleteness,
+  normalizeAddress,
+  getAddressBaseWithoutSuffix,
+} from '@/utils/address'
 
 export interface DashboardTransaction {
   id: string
@@ -80,7 +89,7 @@ interface DashboardClientProps {
   totalContacts: number
 }
 
-type DashboardTab = 'pipeline' | 'financials' | 'activity'
+type DashboardTab = 'pipeline' | 'financials' | 'quality' | 'activity'
 
 function diffDaysISO(targetYMD: string, baseYMD: string): number {
   const [ty, tm, td] = targetYMD.split('-').map(Number)
@@ -119,11 +128,40 @@ export function DashboardClient({
   const [activeTab, setActiveTab] = useState<DashboardTab>('pipeline')
   const [urgentList, setUrgentList] = useState<DashboardUrgentItem[]>(initialUrgentItems)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [copiedReport, setCopiedReport] = useState(false)
 
-  // Derived metrics
+  // Derived metrics (DRAFT / Borradores are strictly excluded from Active Pipeline & Financial KPIs)
+  const draftDeals = transactions.filter((t) => t.status === 'DRAFT')
   const activeDeals = transactions.filter((t) => t.status === 'ACTIVE' || t.status === 'PENDING')
   const closedDeals = transactions.filter((t) => t.status === 'CLOSED')
   const cancelledDeals = transactions.filter((t) => t.status === 'CANCELLED')
+
+  // Incomplete files: any DRAFT or any ACTIVE/PENDING missing Price, Closing Date, or TC Fee
+  const incompleteDeals = transactions
+    .filter((t) => t.status !== 'CLOSED' && t.status !== 'CANCELLED')
+    .map((t) => ({
+      tx: t,
+      completeness: checkTransactionCompleteness(t),
+    }))
+    .filter((item) => item.tx.status === 'DRAFT' || !item.completeness.isComplete)
+
+  // Non-destructive audit of existing possible duplicate properties
+  const duplicateClusters = (() => {
+    const groups = new Map<string, DashboardTransaction[]>()
+    transactions
+      .filter((t) => t.status !== 'CANCELLED')
+      .forEach((t) => {
+        const norm = normalizeAddress(t.property_address)
+        const key = getAddressBaseWithoutSuffix(norm)
+        if (!key || key.length < 4) return
+        const arr = groups.get(key) || []
+        arr.push(t)
+        groups.set(key, arr)
+      })
+    return Array.from(groups.entries())
+      .filter(([, list]) => list.length > 1)
+      .map(([normKey, list]) => ({ normKey, list }))
+  })()
 
   const activeVolume = activeDeals.reduce((acc, t) => acc + Number(t.price || 0), 0)
   const closedVolume = closedDeals.reduce((acc, t) => acc + Number(t.price || 0), 0)
@@ -138,13 +176,51 @@ export function DashboardClient({
     return days >= 0 && days <= 7
   })
 
-  const pastDueClosings = activeDeals.filter((t) => {
+  // En Riesgo = vencidos (< 0) O que vencen en 48 horas o menos (<= 2 días) sin completar
+  const atRiskClosings = activeDeals.filter((t) => {
     if (!t.closing_date) return false
-    return diffDaysISO(t.closing_date, todayNY) < 0
+    return diffDaysISO(t.closing_date, todayNY) <= 2
   })
 
-  const overdueTasksAndDates = urgentList.filter((i) => diffDaysISO(i.dueDate, todayNY) < 0)
-  const totalAtRiskCount = overdueTasksAndDates.length + pastDueClosings.length
+  const atRiskTasksAndDates = urgentList.filter((i) => diffDaysISO(i.dueDate, todayNY) <= 2)
+  const totalAtRiskCount = atRiskTasksAndDates.length + atRiskClosings.length
+
+  const handleCopyWeeklyIncompleteReport = async () => {
+    const lines = [
+      `📋 *REPORTE SEMANAL DE EXPEDIENTES INCOMPLETOS — SmartClose TC*`,
+      `Fecha: ${formattedDateNY}`,
+      `Total incompletos / borradores: ${incompleteDeals.length}`,
+      '',
+      ...incompleteDeals.map(
+        ({ tx, completeness }, i) =>
+          `${i + 1}. *${tx.property_address}* (${tx.buyer_names || tx.seller_names || 'Sin cliente'}) [${tx.status === 'DRAFT' ? 'BORRADOR' : tx.status}]\n   ⚠️ Falta: ${completeness.missingFields.map((f) => f.split(' (')[0]).join(', ') || 'Activar expediente'}`
+      ),
+    ]
+    await navigator.clipboard.writeText(lines.join('\n'))
+    setCopiedReport(true)
+    setTimeout(() => setCopiedReport(false), 3000)
+  }
+
+  const handleDownloadIncompleteCsv = () => {
+    const header = ['Propiedad', 'Cliente', 'Estado', 'Precio', 'Fecha Cierre', 'Tarifa TC', 'Campos Faltantes']
+    const rows = incompleteDeals.map(({ tx, completeness }) => [
+      `"${(tx.property_address || '').replace(/"/g, '""')}"`,
+      `"${(tx.buyer_names || tx.seller_names || '').replace(/"/g, '""')}"`,
+      tx.status,
+      tx.price ?? '',
+      tx.closing_date ?? '',
+      tx.commission_tc ?? '',
+      `"${completeness.missingFields.join('; ')}"`,
+    ])
+    const csv = [header.join(','), ...rows.map((r) => r.join(','))].join('\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `reporte-expedientes-incompletos-${todayNY}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
 
   const totalTasksTracked = pendingTasksCount + completedTasksCount
   const completionPct =
@@ -385,7 +461,7 @@ export function DashboardClient({
             <p className={`text-2xl font-bold tracking-tight ${totalAtRiskCount > 0 ? 'text-red-600' : 'text-brand-black'}`}>
               {totalAtRiskCount}
             </p>
-            <p className="text-xs text-gray-500 mt-0.5">Vencidos / Urgentes</p>
+            <p className="text-xs text-gray-500 mt-0.5">Vencidos o ≤ 48h</p>
           </div>
         </Link>
 
@@ -431,6 +507,22 @@ export function DashboardClient({
           }`}
         >
           Finanzas y Portafolio TC
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('quality')}
+          className={`px-4 py-2.5 text-sm font-semibold border-b-2 whitespace-nowrap transition-colors min-h-[44px] inline-flex items-center gap-2 ${
+            activeTab === 'quality'
+              ? 'border-brand-gold text-brand-black'
+              : 'border-transparent text-gray-500 hover:text-gray-800'
+          }`}
+        >
+          <span>Incompletos y Calidad de Datos</span>
+          {(incompleteDeals.length > 0 || duplicateClusters.length > 0) && (
+            <span className="px-2 py-0.5 text-[11px] font-bold rounded-full bg-amber-100 text-amber-800">
+              {incompleteDeals.length + duplicateClusters.length}
+            </span>
+          )}
         </button>
         <button
           type="button"
@@ -766,7 +858,8 @@ export function DashboardClient({
               </h3>
               <div className="space-y-3">
                 {[
-                  { label: 'Active', count: activeDeals.length, color: 'bg-emerald-500' },
+                  { label: 'Active / Pending', count: activeDeals.length, color: 'bg-emerald-500' },
+                  { label: 'Draft (Borrador)', count: draftDeals.length, color: 'bg-amber-400' },
                   { label: 'Closed', count: closedDeals.length, color: 'bg-blue-600' },
                   { label: 'Cancelled', count: cancelledDeals.length, color: 'bg-gray-400' },
                 ].map((s) => {
@@ -793,6 +886,183 @@ export function DashboardClient({
                 })}
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2.5: DATA QUALITY & WEEKLY INCOMPLETE FILES REPORT */}
+      {activeTab === 'quality' && (
+        <div className="space-y-6">
+          {/* Possible Duplicate Clusters Alert (Non-destructive) */}
+          {duplicateClusters.length > 0 && (
+            <div className="bg-amber-50/80 border border-amber-200 rounded-xl p-5 space-y-3">
+              <div className="flex items-start gap-3">
+                <ShieldAlert className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                <div>
+                  <h3 className="text-sm font-bold text-amber-900">
+                    Revisión de Posibles Expedientes Duplicados ({duplicateClusters.length})
+                  </h3>
+                  <p className="text-xs text-amber-800 mt-0.5">
+                    Detectamos expedientes que comparten la misma dirección normalizada. Ningún dato fue modificado automáticamente; revísalos y archiva el que no corresponda.
+                  </p>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                {duplicateClusters.map((cluster) => (
+                  <div
+                    key={cluster.normKey}
+                    className="bg-white rounded-lg border border-amber-200 p-3.5 space-y-2"
+                  >
+                    <p className="text-xs font-bold uppercase tracking-wider text-amber-800">
+                      Dirección Normalizada: {cluster.normKey}
+                    </p>
+                    <ul className="divide-y divide-gray-100 text-xs">
+                      {cluster.list.map((tx) => (
+                        <li key={tx.id} className="py-1.5 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <Link
+                              href={`/dashboard/transactions/${tx.id}`}
+                              className="font-semibold text-brand-black hover:text-brand-gold truncate block"
+                            >
+                              {tx.property_address}
+                            </Link>
+                            <span className="text-gray-500">
+                              {tx.buyer_names || tx.seller_names || 'Sin cliente'} · Cierre:{' '}
+                              {formatShortDate(tx.closing_date)}
+                            </span>
+                          </div>
+                          <Link
+                            href={`/dashboard/transactions/${tx.id}`}
+                            className="px-2.5 py-1 bg-gray-100 hover:bg-gray-200 rounded font-medium text-gray-700 shrink-0"
+                          >
+                            Revisar
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Weekly Incomplete Files Report */}
+          <div className="bg-white rounded-xl border border-gray-200/80 shadow-2xs overflow-hidden">
+            <div className="px-5 py-4 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-brand-black">
+                  Reporte Semanal de Expedientes Incompletos y Borradores ({incompleteDeals.length})
+                </h3>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Expedientes que requieren Precio de compra, Fecha de cierre o Tarifa TC para estar 100% completos. Los Borradores (DRAFT) no afectan las métricas financieras.
+                </p>
+              </div>
+              {incompleteDeals.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleCopyWeeklyIncompleteReport}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-gray-100 hover:bg-gray-200 text-brand-black transition-colors"
+                  >
+                    {copiedReport ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-600" /> Copiado
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" /> Copiar para WhatsApp / Email
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadIncompleteCsv}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-brand-gold hover:bg-gold-hover text-brand-black transition-colors"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Exportar CSV
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {incompleteDeals.length === 0 ? (
+              <div className="p-10 text-center">
+                <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto mb-2" />
+                <p className="text-sm font-semibold text-brand-black">
+                  ¡Todos tus expedientes tienen datos completos!
+                </p>
+                <p className="text-xs text-gray-500 mt-1">
+                  Ningún expediente activo o en borrador carece de precio, fecha de cierre o tarifa TC.
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm text-left">
+                  <thead className="bg-gray-50/80 text-[11px] font-semibold uppercase tracking-wider text-gray-500 border-b border-gray-100">
+                    <tr>
+                      <th className="px-5 py-3">Propiedad / Cliente</th>
+                      <th className="px-4 py-3">Estado</th>
+                      <th className="px-4 py-3">Datos Faltantes</th>
+                      <th className="px-4 py-3 text-right">Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {incompleteDeals.map(({ tx, completeness }) => (
+                      <tr key={tx.id} className="hover:bg-gray-50/60 transition-colors">
+                        <td className="px-5 py-3.5">
+                          <Link
+                            href={`/dashboard/transactions/${tx.id}`}
+                            className="font-semibold text-brand-black hover:text-brand-gold block"
+                          >
+                            {tx.property_address}
+                          </Link>
+                          <span className="text-xs text-gray-500">
+                            {tx.buyer_names || tx.seller_names || 'Sin cliente'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5 whitespace-nowrap">
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                              tx.status === 'DRAFT'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-green-100 text-green-800'
+                            }`}
+                          >
+                            {tx.status === 'DRAFT' ? 'BORRADOR' : tx.status}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <div className="flex flex-wrap gap-1.5">
+                            {completeness.missingFields.length > 0 ? (
+                              completeness.missingFields.map((field) => (
+                                <span
+                                  key={field}
+                                  className="px-2 py-0.5 text-xs font-medium bg-red-50 text-red-700 border border-red-200/70 rounded"
+                                >
+                                  {field.split(' (')[0]}
+                                </span>
+                              ))
+                            ) : (
+                              <span className="px-2 py-0.5 text-xs font-medium bg-emerald-50 text-emerald-700 rounded">
+                                Listo para Activar
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                          <Link
+                            href={`/dashboard/transactions/${tx.id}/edit`}
+                            className="px-3 py-1.5 text-xs font-semibold bg-brand-black text-white hover:bg-gray-800 rounded-md transition-colors inline-block"
+                          >
+                            Completar Datos
+                          </Link>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -1,7 +1,13 @@
 'use server'
 
 import { createClient } from '@/utils/supabase/server'
+import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
+import {
+  findDuplicateTransaction,
+  checkTransactionCompleteness,
+  type ExistingTransactionRef,
+} from '@/utils/address'
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 const RowSchema = z.object({
@@ -11,7 +17,9 @@ const RowSchema = z.object({
   effectiveDay: z.string().optional(),
   closingDay: z.string().optional(),
   loanType: z.string().optional(),
-  
+  price: z.number().nullable().optional(),
+  commissionTc: z.number().nullable().optional(),
+
   ebba: z.string().optional(),
   contract: z.string().optional(),
   fhaVa: z.string().optional(),
@@ -23,21 +31,46 @@ const RowSchema = z.object({
   spd: z.string().optional(),
   addendum: z.string().optional(),
   inspection: z.string().optional(),
-  
-  importRowNumber: z.number()
+
+  importRowNumber: z.number(),
 })
 
 type Row = z.infer<typeof RowSchema>
 
 interface ImportBatchData {
-  filename: string;
-  worksheet: string;
-  rows: Row[];
+  filename: string
+  worksheet: string
+  rows: Row[]
 }
 
 function parseBool(val?: string) {
   if (!val) return false
   return val.toLowerCase() === 'true'
+}
+
+function normalizeSpreadsheetDate(val?: string | null): string | null {
+  if (!val) return null
+  const trimmed = val.trim()
+  if (!trimmed) return null
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed
+
+  // Try MM/DD/YYYY or M/D/YYYY
+  const mdy = trimmed.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/)
+  if (mdy) {
+    const mm = mdy[1].padStart(2, '0')
+    const dd = mdy[2].padStart(2, '0')
+    return `${mdy[3]}-${mm}-${dd}`
+  }
+
+  const parsed = new Date(trimmed)
+  if (!Number.isNaN(parsed.getTime())) {
+    const y = parsed.getFullYear()
+    const m = String(parsed.getMonth() + 1).padStart(2, '0')
+    const d = String(parsed.getDate()).padStart(2, '0')
+    return `${y}-${m}-${d}`
+  }
+
+  return null
 }
 
 export async function processImportBatch(batchData: ImportBatchData) {
@@ -55,7 +88,7 @@ export async function processImportBatch(batchData: ImportBatchData) {
 
   if (!profile?.org_id) throw new Error('Organization not found')
   const orgId = profile.org_id
-  const userId = profile.id 
+  const userId = profile.id
 
   // 2. Create the import batch
   const { data: batch, error: batchError } = await supabase
@@ -67,7 +100,7 @@ export async function processImportBatch(batchData: ImportBatchData) {
       total_rows: batchData.rows.length,
       imported_rows: 0,
       status: 'COMPLETED',
-      created_by: userId
+      created_by: userId,
     })
     .select('id')
     .single()
@@ -79,19 +112,31 @@ export async function processImportBatch(batchData: ImportBatchData) {
 
   const batchId = batch.id
   let importedCount = 0
+  let draftCount = 0
 
   // 3. Process each row
   for (const row of batchData.rows) {
-    // Basic rules check (should already be done on client, but re-validate)
     if (!row.clientName && !row.propertyAddress) continue
 
-    const propertyType = 'SINGLE_FAMILY' // Default
-    let financingType = 'CONVENTIONAL' // Default
+    const propertyType = 'SINGLE_FAMILY'
+    let financingType = 'CONVENTIONAL'
     if (row.loanType?.toLowerCase().includes('cash')) financingType = 'CASH'
     if (row.loanType?.toLowerCase().includes('fha')) financingType = 'FHA'
     if (row.loanType?.toLowerCase().includes('va')) financingType = 'VA'
 
-    // Insert transaction
+    const effectiveISO = normalizeSpreadsheetDate(row.effectiveDay)
+    const closingISO = normalizeSpreadsheetDate(row.closingDay)
+    const priceVal = row.price ?? null
+    const commissionVal = row.commissionTc ?? null
+
+    // Enforce completeness rule: without price > 0, closing_date, and commission_tc -> DRAFT ("Borrador")
+    const completeness = checkTransactionCompleteness({
+      price: priceVal,
+      closing_date: closingISO,
+      commission_tc: commissionVal,
+    })
+    const initialStatus = completeness.isComplete ? 'ACTIVE' : 'DRAFT'
+
     const { data: tx, error: txError } = await supabase
       .from('transactions')
       .insert({
@@ -100,21 +145,25 @@ export async function processImportBatch(batchData: ImportBatchData) {
         property_address: row.propertyAddress || 'Unknown Address',
         property_type: propertyType,
         financing_type: financingType,
-        transaction_side: 'BUYER', // Default assumption
-        effective_date: row.effectiveDay || null,
-        closing_date: row.closingDay || null,
+        transaction_side: 'BUYER',
+        status: initialStatus,
+        price: priceVal ?? 0,
+        commission_tc: commissionVal,
+        effective_date: effectiveISO,
+        closing_date: closingISO,
         import_batch_id: batchId,
-        import_row_number: row.importRowNumber
+        import_row_number: row.importRowNumber,
       })
       .select('id')
       .single()
 
     if (txError) {
       console.error('Error inserting transaction:', txError)
-      continue // Skip partial errors
+      continue
     }
 
     importedCount++
+    if (initialStatus === 'DRAFT') draftCount++
 
     // Insert Checkbox Tasks
     const taskMapping = [
@@ -128,7 +177,7 @@ export async function processImportBatch(batchData: ImportBatchData) {
       { key: 'mlsProfile', name: 'MLS Profile' },
       { key: 'spd', name: 'SPD' },
       { key: 'addendum', name: 'Addendum' },
-      { key: 'inspection', name: 'Inspection' }
+      { key: 'inspection', name: 'Inspection' },
     ]
 
     const tasksToInsert = []
@@ -157,13 +206,14 @@ export async function processImportBatch(batchData: ImportBatchData) {
     .update({ imported_rows: importedCount })
     .eq('id', batchId)
 
-  return { success: true, batchId, importedCount }
+  revalidatePath('/dashboard')
+  revalidatePath('/dashboard/transactions')
+  return { success: true, batchId, importedCount, draftCount }
 }
 
 export async function undoImportBatch(batchId: string) {
   const supabase = await createClient()
 
-  // 1. Get the batch
   const { data: batch, error: batchError } = await supabase
     .from('import_batches')
     .select('*')
@@ -173,7 +223,6 @@ export async function undoImportBatch(batchId: string) {
   if (batchError || !batch) throw new Error('Batch not found')
   if (batch.status === 'UNDONE') throw new Error('Batch already undone')
 
-  // 2. Fetch all transactions for this batch
   const { data: txs, error: txError } = await supabase
     .from('transactions')
     .select('id, created_at, updated_at')
@@ -181,18 +230,16 @@ export async function undoImportBatch(batchId: string) {
 
   if (txError) throw new Error('Failed to fetch transactions')
 
-  // Check if any transaction has been edited (updated_at > created_at)
-  const modifiedTxs = txs.filter(tx => {
+  const modifiedTxs = txs.filter((tx) => {
     const created = new Date(tx.created_at).getTime()
     const updated = new Date(tx.updated_at).getTime()
-    return (updated - created) > 5000 
+    return updated - created > 5000
   })
 
   if (modifiedTxs.length > 0) {
     throw new Error('Cannot undo this import batch. Some records have already been edited manually.')
   }
 
-  // 3. Delete transactions
   const { error: deleteError } = await supabase
     .from('transactions')
     .delete()
@@ -200,30 +247,27 @@ export async function undoImportBatch(batchId: string) {
 
   if (deleteError) throw new Error('Failed to delete transactions')
 
-  // 4. Mark batch as UNDONE
   await supabase
     .from('import_batches')
     .update({ status: 'UNDONE', imported_rows: 0 })
     .eq('id', batchId)
 
+  revalidatePath('/dashboard')
+  revalidatePath('/dashboard/transactions')
   return { success: true }
 }
-
-
-
-
 
 interface PreviewRowData {
   clientName?: string
   propertyAddress?: string
   effectiveDay?: string
+  closingDay?: string
   index: number
 }
 
 export async function previewImportBatch(rows: PreviewRowData[]) {
   const supabase = await createClient()
 
-  // 1. Get user and org
   const { data: userData } = await supabase.auth.getUser()
   if (!userData?.user) throw new Error('Unauthorized')
 
@@ -236,40 +280,81 @@ export async function previewImportBatch(rows: PreviewRowData[]) {
   if (!profile?.org_id) throw new Error('Organization not found')
   const orgId = profile.org_id
 
-  // 2. Fetch all existing transactions for this org to compare
+  // Fetch existing transactions in the organization
   const { data: existingTxs } = await supabase
     .from('transactions')
-    .select('id, buyer_names, property_address, effective_date')
+    .select('id, buyer_names, property_address, effective_date, closing_date, status')
     .eq('org_id', orgId)
+    .eq('is_archived', false)
 
-  const existingTxsClean = (existingTxs || []).map(tx => ({
+  const dbRefs: ExistingTransactionRef[] = (existingTxs || []).map((tx) => ({
     id: tx.id,
-    buyer: (tx.buyer_names || '').toLowerCase().trim(),
-    address: (tx.property_address || '').toLowerCase().trim(),
-    date: tx.effective_date
+    property_address: tx.property_address,
+    buyer_names: tx.buyer_names,
+    effective_date: tx.effective_date,
+    closing_date: tx.closing_date,
+    status: tx.status,
   }))
 
-  const results = rows.map(row => {
-    const rBuyer = (row.clientName || '').toLowerCase().trim()
-    const rAddress = (row.propertyAddress || '').toLowerCase().trim()
-    const rDate = row.effectiveDay
+  const seenInBatch: ExistingTransactionRef[] = []
 
-    // Rule: Ignore if no client and no address
+  const results = rows.map((row) => {
+    const rBuyer = (row.clientName || '').trim()
+    const rAddress = (row.propertyAddress || '').trim()
+    const rClosing = normalizeSpreadsheetDate(row.closingDay)
+
     if (!rBuyer && !rAddress) {
-      return { index: row.index, classification: 'Ignored', reason: 'Missing both Client Name and Property Address' }
+      return {
+        index: row.index,
+        classification: 'Ignored',
+        reason: 'Fila vacía sin nombre de cliente ni dirección',
+      }
     }
 
-    // Find matches
-    const exactMatch = existingTxsClean.find(tx => tx.buyer === rBuyer && tx.address === rAddress && tx.date === rDate)
-    if (exactMatch) {
-      // It's a duplicate. If it's a re-import we might say 'Changed' if other fields changed, but for now 'Possible Duplicate'
-      return { index: row.index, classification: 'Possible Duplicate', reason: 'An exact match exists in the database' }
+    // 1. Check against existing DB transactions using normalized USPS address + closing date + buyer
+    const dbMatch = findDuplicateTransaction(
+      {
+        property_address: rAddress,
+        buyer_names: rBuyer,
+        closing_date: rClosing,
+      },
+      dbRefs
+    )
+
+    if (dbMatch.isDuplicate) {
+      return {
+        index: row.index,
+        classification: 'Possible Duplicate',
+        matchedTransactionId: dbMatch.matchedTransaction?.id,
+        reason: dbMatch.reason || 'Coincide con un expediente existente en el sistema',
+      }
     }
 
-    const partialMatch = existingTxsClean.find(tx => tx.address === rAddress)
-    if (partialMatch) {
-       return { index: row.index, classification: 'Possible Duplicate', reason: 'A transaction with this address already exists' }
+    // 2. Check against previous rows in the same Excel file
+    const batchMatch = findDuplicateTransaction(
+      {
+        property_address: rAddress,
+        buyer_names: rBuyer,
+        closing_date: rClosing,
+      },
+      seenInBatch
+    )
+
+    if (batchMatch.isDuplicate) {
+      return {
+        index: row.index,
+        classification: 'Possible Duplicate',
+        reason: `Fila repetida dentro del mismo Excel (${batchMatch.matchedTransaction?.property_address})`,
+      }
     }
+
+    seenInBatch.push({
+      id: `batch-row-${row.index}`,
+      property_address: rAddress,
+      buyer_names: rBuyer,
+      closing_date: rClosing,
+      status: 'ACTIVE',
+    })
 
     return { index: row.index, classification: 'New' }
   })

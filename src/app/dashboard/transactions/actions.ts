@@ -3,6 +3,10 @@
 import { createClient } from '@/utils/supabase/server'
 import { TransactionSchema, TransactionStatusSchema } from '@/types'
 import { revalidatePath } from 'next/cache'
+import {
+  findDuplicateTransaction,
+  checkTransactionCompleteness,
+} from '@/utils/address'
 
 function sanitizeTransactionFields(data: Record<string, unknown>) {
   const sanitized: Record<string, unknown> = {}
@@ -27,6 +31,8 @@ export async function createTransaction(formData: Record<string, unknown>) {
   const { data: userData } = await supabase.from('users').select('org_id').eq('auth_id', user.id).single()
   if (!userData?.org_id) return { error: 'No organization found' }
 
+  const ignoreDuplicate = Boolean(formData.ignoreDuplicateWarning)
+
   // Validate form data
   const validatedFields = TransactionSchema.safeParse(formData)
 
@@ -36,6 +42,41 @@ export async function createTransaction(formData: Record<string, unknown>) {
   }
 
   const payload = sanitizeTransactionFields(validatedFields.data)
+
+  // 1. Duplicate check using USPS normalized address + closing_date + buyer_names
+  if (!ignoreDuplicate) {
+    const { data: existingTxs } = await supabase
+      .from('transactions')
+      .select('id, property_address, buyer_names, closing_date, effective_date, status')
+      .eq('org_id', userData.org_id)
+      .eq('is_archived', false)
+
+    const dup = findDuplicateTransaction(
+      {
+        property_address: payload.property_address as string | null,
+        buyer_names: payload.buyer_names as string | null,
+        closing_date: payload.closing_date as string | null,
+      },
+      existingTxs || []
+    )
+
+    if (dup.isDuplicate) {
+      return {
+        error: dup.reason || 'Posible expediente duplicado detectado.',
+        duplicateWarning: true,
+        matchedTransactionId: dup.matchedTransaction?.id,
+        matchedAddress: dup.matchedTransaction?.property_address,
+      }
+    }
+  }
+
+  // 2. Mandatory fields before ACTIVE: without price > 0, closing_date, and commission_tc -> save as DRAFT ("Borrador")
+  const completeness = checkTransactionCompleteness(payload)
+  let savedAsDraft = false
+  if ((payload.status === 'ACTIVE' || !payload.status) && !completeness.isComplete) {
+    payload.status = 'DRAFT'
+    savedAsDraft = true
+  }
 
   const { data, error } = await supabase
     .from('transactions')
@@ -53,8 +94,9 @@ export async function createTransaction(formData: Record<string, unknown>) {
     return { error: error.message || 'Failed to create transaction. Please try again.' }
   }
 
+  revalidatePath('/dashboard')
   revalidatePath('/dashboard/transactions')
-  return { success: true, data }
+  return { success: true, data, savedAsDraft, missingFields: completeness.missingFields }
 }
 
 export async function updateTransaction(id: string, formData: Record<string, unknown>) {
@@ -68,6 +110,21 @@ export async function updateTransaction(id: string, formData: Record<string, unk
   }
 
   const payload = sanitizeTransactionFields(validatedFields.data)
+
+  // Fetch existing status so we never disrupt Daniela's already-active transactions,
+  // while strictly guarding activation from DRAFT -> ACTIVE
+  const { data: currentTx } = await supabase
+    .from('transactions')
+    .select('status')
+    .eq('id', id)
+    .single()
+
+  const completeness = checkTransactionCompleteness(payload)
+  if (currentTx?.status === 'DRAFT' && payload.status === 'ACTIVE' && !completeness.isComplete) {
+    return {
+      error: `No se puede activar el expediente todavía. Faltan campos obligatorios: ${completeness.missingFields.join(', ')}. (Guárdalo como Borrador mientras completas los datos).`,
+    }
+  }
 
   const { data, error } = await supabase
     .from('transactions')
@@ -84,6 +141,7 @@ export async function updateTransaction(id: string, formData: Record<string, unk
     return { error: error.message || 'Failed to update transaction.' }
   }
 
+  revalidatePath('/dashboard')
   revalidatePath('/dashboard/transactions')
   revalidatePath(`/dashboard/transactions/${id}`)
   revalidatePath('/dashboard/today')
@@ -103,6 +161,24 @@ export async function updateTransactionStatus(id: string, status: string) {
     return { error: 'Invalid transaction status.' }
   }
 
+  if (parsedStatus.data === 'ACTIVE') {
+    const { data: tx } = await supabase
+      .from('transactions')
+      .select('price, closing_date, commission_tc')
+      .eq('id', id)
+      .eq('org_id', userData.org_id)
+      .single()
+
+    if (tx) {
+      const completeness = checkTransactionCompleteness(tx)
+      if (!completeness.isComplete) {
+        return {
+          error: `Para activar este expediente primero completa: ${completeness.missingFields.join(', ')}.`,
+        }
+      }
+    }
+  }
+
   const { error } = await supabase
     .from('transactions')
     .update({
@@ -117,6 +193,7 @@ export async function updateTransactionStatus(id: string, status: string) {
     return { error: error.message || 'Failed to update transaction status.' }
   }
 
+  revalidatePath('/dashboard')
   revalidatePath('/dashboard/transactions')
   revalidatePath('/dashboard/archive')
   revalidatePath('/dashboard/today')
