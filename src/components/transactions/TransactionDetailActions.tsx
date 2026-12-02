@@ -3,19 +3,32 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Pencil, Archive, ArchiveRestore, Trash2, CheckCircle2, RotateCcw } from 'lucide-react'
+import { Pencil, Archive, ArchiveRestore, Trash2, CheckCircle2, RotateCcw, Sparkles } from 'lucide-react'
 import { archiveTransaction, restoreTransaction, deleteTransaction, updateTransactionStatus } from '@/app/dashboard/transactions/actions'
+import { FRBARExtractorModal } from '@/components/transactions/FRBARExtractorModal'
 
 interface TransactionDetailActionsProps {
   id: string
   address: string
   status?: string
   isArchived?: boolean
+  effectiveDate?: string | null
+  closingDate?: string | null
+  financingType?: string | null
 }
 
-export function TransactionDetailActions({ id, address, status = 'ACTIVE', isArchived }: TransactionDetailActionsProps) {
+export function TransactionDetailActions({
+  id,
+  address,
+  status = 'ACTIVE',
+  isArchived,
+  effectiveDate,
+  closingDate,
+  financingType,
+}: TransactionDetailActionsProps) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
+  const [extractorOpen, setExtractorOpen] = useState(false)
 
   const handleStatusChange = async (newStatus: string) => {
     if (newStatus === status) return
@@ -112,6 +125,16 @@ export function TransactionDetailActions({ id, address, status = 'ACTIVE', isArc
         </button>
       )}
 
+      <button
+        type="button"
+        onClick={() => setExtractorOpen(true)}
+        className="px-3 py-1.5 text-sm font-semibold text-brand-black bg-brand-gold/90 border border-brand-gold rounded-md hover:bg-gold-hover focus:outline-none min-h-[40px] flex items-center gap-1.5 shadow-sm transition-colors"
+        title="Extraer Fechas y Tareas del Contrato PDF (FR/BAR)"
+      >
+        <Sparkles className="w-3.5 h-3.5" />
+        <span>Contrato PDF</span>
+      </button>
+
       <Link 
         href={`/dashboard/transactions/${id}/edit`}
         className="px-3 py-1.5 text-sm font-medium text-brand-black bg-white border border-gray-300 rounded-md hover:bg-gray-50 focus:outline-none min-h-[40px] flex items-center gap-1.5 shadow-sm transition-colors"
@@ -149,6 +172,16 @@ export function TransactionDetailActions({ id, address, status = 'ACTIVE', isArc
         <Trash2 className="w-3.5 h-3.5" />
         <span className="hidden sm:inline">Eliminar</span>
       </button>
+
+      <FRBARExtractorModal
+        isOpen={extractorOpen}
+        onClose={() => setExtractorOpen(false)}
+        transactionId={id}
+        propertyAddress={address}
+        defaultEffectiveDate={effectiveDate}
+        defaultClosingDate={closingDate}
+        defaultFinancingType={financingType}
+      />
     </div>
   )
 }
