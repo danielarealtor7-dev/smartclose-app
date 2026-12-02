@@ -72,9 +72,6 @@ export default async function TransactionDetailLayout({
               address={tx.property_address || 'Property'}
               status={String(tx.status || 'ACTIVE')}
               isArchived={Boolean(tx.is_archived)}
-              effectiveDate={tx.effective_date}
-              closingDate={tx.closing_date}
-              financingType={tx.financing_type}
             />
           </div>
         </div>

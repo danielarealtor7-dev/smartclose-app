@@ -11,9 +11,7 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { TasksDiffModal } from './TasksDiffModal'
 import { diffTransactionTasks, applyTransactionTasksDiff, generateTransactionTasks } from '@/app/actions/tasks'
-import { analyzeContractText } from '@/app/actions/contracts'
-import { extractPdfLinesText } from '@/utils/pdf-extract'
-import { ChevronDown, ChevronUp, AlertTriangle, Sparkles, UploadCloud, Loader2 } from 'lucide-react'
+import { ChevronDown, ChevronUp, AlertTriangle } from 'lucide-react'
 import { ContactSelector } from './ContactSelector'
 
 interface TransactionFormProps {
@@ -48,14 +46,11 @@ export function TransactionForm({ initialData }: TransactionFormProps) {
   const [taskDiff, setTaskDiff] = useState<any>(null)
   const [pendingData, setPendingData] = useState<any>(null)
   const [isApplyingDiff, setIsApplyingDiff] = useState(false)
-  const [isParsingPdf, setIsParsingPdf] = useState(false)
-  const [pdfMessage, setPdfMessage] = useState<string | null>(null)
 
   const {
     register,
     handleSubmit,
     control,
-    setValue,
     formState: { errors },
   } = useForm({
     resolver: zodResolver(TransactionSchema),
@@ -154,72 +149,9 @@ export function TransactionForm({ initialData }: TransactionFormProps) {
     setDiffModalOpen(false)
   }
 
-  const handleAutofillFromPdf = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-    setIsParsingPdf(true)
-    setPdfMessage(null)
-    setError(null)
-    try {
-      const text = await extractPdfLinesText(file)
-      if (!text.trim()) {
-        setError('El PDF parece ser una imagen escaneada sin texto seleccionable.')
-        setIsParsingPdf(false)
-        return
-      }
-      const res = await analyzeContractText(text)
-      if (res.error || !res.data) {
-        setError(res.error || 'No se pudo analizar el contrato.')
-        setIsParsingPdf(false)
-        return
-      }
-      const d = res.data
-      if (d.propertyAddress) setValue('property_address', d.propertyAddress)
-      if (d.city) setValue('city', d.city)
-      if (d.state) setValue('state', d.state)
-      if (d.zipCode) setValue('zip_code', d.zipCode)
-      if (d.buyerNames) setValue('buyer_names', d.buyerNames)
-      if (d.sellerNames) setValue('seller_names', d.sellerNames)
-      if (d.price) setValue('price', d.price)
-      if (d.emdAmount) setValue('emd_amount', d.emdAmount)
-      if (d.financingType) setValue('financing_type', d.financingType)
-      if (d.effectiveDate) setValue('effective_date', d.effectiveDate)
-      if (d.closingDate) setValue('closing_date', d.closingDate)
-      const insp = d.dates.find((x) => x.key === 'INSPECTION')
-      if (insp?.dueDate) setValue('inspection_deadline', insp.dueDate)
-
-      setPdfMessage(`Contrato "${file.name}" analizado. Revisa y confirma los campos antes de guardar.`)
-    } catch (err) {
-      console.error('PDF autofill error:', err)
-      setError('No se pudo leer el archivo PDF.')
-    } finally {
-      setIsParsingPdf(false)
-    }
-  }
-
   return (
     <>
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-6 max-w-4xl">
-      {/* FR/BAR Contract PDF Autofill Banner */}
-      <div className="bg-amber-50/70 border border-brand-gold/50 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <div className="p-2 bg-brand-gold/20 text-brand-black rounded-lg shrink-0">
-            <Sparkles className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-sm font-bold text-brand-black">Autocompletar desde Contrato FR/BAR (PDF)</p>
-            <p className="text-xs text-gray-600 mt-0.5">
-              Sube el PDF del contrato firmado para rellenar dirección, precio, EMD, comprador/vendedor y fechas calculadas con feriados de EE. UU.
-            </p>
-            {pdfMessage && <p className="text-xs font-semibold text-emerald-700 mt-1">✓ {pdfMessage}</p>}
-          </div>
-        </div>
-        <label className="relative inline-flex items-center justify-center gap-2 px-4 py-2 bg-brand-black text-white text-xs font-semibold rounded-lg hover:bg-gray-800 cursor-pointer shrink-0 min-h-[40px]">
-          {isParsingPdf ? <Loader2 className="w-4 h-4 animate-spin" /> : <UploadCloud className="w-4 h-4 text-brand-gold" />}
-          <span>{isParsingPdf ? 'Analizando...' : 'Subir Contrato PDF'}</span>
-          <input type="file" accept="application/pdf,.pdf" onChange={handleAutofillFromPdf} className="sr-only" disabled={isParsingPdf} />
-        </label>
-      </div>
       {error && (
         <div className={`border p-4 rounded-lg ${duplicateMatchId ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-danger/10 border-danger/20 text-danger'}`}>
           <div className="flex items-start gap-3">

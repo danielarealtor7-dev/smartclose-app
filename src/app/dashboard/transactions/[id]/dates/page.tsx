@@ -1,12 +1,11 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { Plus, Check, X, Clock, Sparkles } from 'lucide-react'
+import { Plus, Check, X, Clock } from 'lucide-react'
 import { isOverdue } from '@/utils/dates'
 import type { TransactionDate } from '@/types'
 import { ExtendModal } from '@/components/transactions/dates/ExtendModal'
 import { DateForm } from '@/components/transactions/dates/DateForm'
-import { FRBARExtractorModal } from '@/components/transactions/FRBARExtractorModal'
 
 import { 
   getTransactionDates, 
@@ -23,7 +22,6 @@ export default function TransactionDatesPage() {
 
   const [dates, setDates] = useState<TransactionDate[]>([])
   const [isAddFormOpen, setIsAddFormOpen] = useState(false)
-  const [isExtractorOpen, setIsExtractorOpen] = useState(false)
   
   const [extendModalState, setExtendModalState] = useState<{ isOpen: boolean, dateId: string, currentDate: string }>({
     isOpen: false,
@@ -77,25 +75,15 @@ export default function TransactionDatesPage() {
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
-      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
+      <div className="flex justify-between items-center">
         <h2 className="text-xl font-semibold text-brand-black">Important Dates</h2>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setIsExtractorOpen(true)}
-            className="flex items-center space-x-2 px-4 py-2 bg-brand-black text-white font-medium rounded-lg hover:bg-gray-800 transition-colors text-sm"
-          >
-            <Sparkles className="w-4 h-4 text-brand-gold" />
-            <span>Extraer de Contrato PDF (FR/BAR)</span>
-          </button>
-          <button 
-            onClick={() => setIsAddFormOpen(true)}
-            className="flex items-center space-x-2 px-4 py-2 bg-brand-gold text-brand-black font-medium rounded-lg hover:bg-brand-gold-hover transition-colors text-sm"
-          >
-            <Plus className="w-5 h-5" />
-            <span>Add Date</span>
-          </button>
-        </div>
+        <button 
+          onClick={() => setIsAddFormOpen(true)}
+          className="flex items-center space-x-2 px-4 py-2 bg-brand-gold text-brand-black font-medium rounded-lg hover:bg-brand-gold-hover transition-colors text-sm"
+        >
+          <Plus className="w-5 h-5" />
+          <span>Add Date</span>
+        </button>
       </div>
 
       <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
@@ -176,15 +164,6 @@ export default function TransactionDatesPage() {
         onClose={() => setIsAddFormOpen(false)}
         onSave={handleAdd}
         referenceDate={effectiveDate}
-      />
-
-      <FRBARExtractorModal
-        isOpen={isExtractorOpen}
-        onClose={() => setIsExtractorOpen(false)}
-        transactionId={transactionId}
-        propertyAddress="Transacción"
-        defaultEffectiveDate={effectiveDate}
-        onApplied={loadDates}
       />
     </div>
   )
